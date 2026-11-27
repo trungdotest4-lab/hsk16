@@ -20,16 +20,19 @@ Soạn ngày 2026-11-27 từ các tài liệu người dùng mua để tự họ
 - HSK4: 一个床 → 一张床; ví dụ bổ ngữ xu hướng kép trong bản gốc không liên quan (他决定明天就回学校), đã thay; 明天有事我去不了 sách dịch "hôm nay", sửa "ngày mai".
 - HSK5: 危险 sách in "wéixiǎn"; 突然 sách in "túrán"; 长 trong 历史…长 sách in "zhǎng" (đúng là cháng); 得 = phải đọc děi; 为…所 đọc wéi.
 
-## Câu ví dụ từ vựng HSK2 (`scripts/ex-hsk2.json`)
+## Câu ví dụ từ vựng HSK2–4 (`scripts/ex-hsk2.json`, `ex-hsk3.json`, `ex-hsk4.json`)
 - Nguồn: "1200 từ vựng HSK4" (New HSK Level 4 Vocabulary, Chinese-English), mục 例句. Lấy câu ví dụ đầu tiên của từng từ HSK2.
 - Pinyin gõ tay theo quy ước câu ví dụ HSK1 (ghép theo từ, có biến điệu 一/不), đối chiếu bằng `node --no-warnings scripts/check-pinyin.mjs`. Nghĩa Việt do người soạn dịch.
 - Chữ số Ả Rập trong câu (300, 20, 2012…) được viết lại bằng chữ Hán để pinyin đọc đúng.
 - Câu tự viết vì nguồn OCR hỏng hoặc trùng với từ khác: 零, 虽然, 但是, 因为, 所以, 休息, 找 (khôi phục theo nghĩa câu gốc), 宾馆 (bỏ vế số), 生日 (nguồn trùng câu với 快乐).
+- HSK3 (300 câu, 2026-11-27) và HSK4 (600 câu): pinyin nháp sinh bằng pinyin-pro + tách từ theo từ điển HSK, rồi soát tay toàn bộ (thanh nhẹ, 儿 hoá, 得/地/着, tên riêng, chữ số viết lại bằng chữ Hán); nghĩa Việt dịch tay.
+  - 38 từ HSK4 và 24 từ HSK3 có câu nguồn bị OCR hỏng: khôi phục từ phần còn đọc được, chỗ không đọc được thì viết câu mới.
+  - Sửa lỗi nguồn: 个子尚 → 个子高, 二点半 → 两点半, 这颗树 → 这棵树, 我己经 → 我已经, 很快快 → 很快, 我都很同情他 → 我们都很同情他, 今天是为我们的第一次演出 → 今天是我们的第一次演出, 他邀请周末… thêm 我.
+  - Từ có ở 2 cấp (长, 过, 还, 得, 等): câu ở cấp cao hơn chọn nghĩa mới của cấp đó (还 huán = trả, 长 zhǎng = lớn lên, 等 = vân vân...).
 
 ## Tài liệu đã đọc nhưng chưa đưa vào app
 - "HSK1.pdf" (300 từ HSK1 theo chuẩn HSK 3.0 mới): danh sách khác bộ HSK 2012 mà app đang dùng.
 - "600 từ vựng HSK2" (bản scan, bìa ghi "300 từ vựng HSK-2", 303 mục gồm cả từ HSK1): nghĩa Việt app đã có đủ.
 - "HSK 3 word list 2022": chỉ là danh sách chữ, app đã có.
 - "TU VUNG HSK 1": câu ví dụ cho HSK1, app đã có 150/150 câu.
-- Câu ví dụ HSK3 (300 từ) và HSK4 (600 từ) trong file 1200 từ: chưa làm, chờ người dùng duyệt mẫu HSK2.
-- Tài liệu bộ thủ (GD1–GD4, 214 bộ thủ qua thơ, 101–120 bộ thủ): dành cho tính năng 214 bộ thủ (`docs/bo-thu-214.md`), chưa chốt thời điểm làm.
+- Tài liệu bộ thủ (GD1–GD4, 214 bộ thủ qua thơ, 101–120 bộ thủ): đã dùng GD1–GD4 làm dữ liệu cho trang /bothu (`docs/bo-thu-214.md`).

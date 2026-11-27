@@ -94,8 +94,8 @@ Bản điều chỉnh từ "Quy tắc làm việc với AI" (2026-11-27) cho ri�
 
 # Trạng thái (5 mục gần nhất, mục cũ hơn xem git log)
 
+- 2026-11-27: Thêm câu ví dụ cho toàn bộ từ HSK3 (300) và HSK4 (600); phép kiểm pinyin chấp nhận chữ đa âm theo bảng POLY.
 - 2026-11-27: Thêm trang 214 bộ thủ phồn thể (/bothu): thẻ học, đố nhanh 30 giây, ôn 1-3-7-14 ngày, mở khóa 4 giai đoạn. Còn chờ: hình SVG gợi nhớ, xuất PDF.
 - 2026-11-27: Sửa production 404 bằng vercel.json (framework Next.js).
 - 2026-11-27: Thêm trang Ngữ pháp HSK1–6 (131 điểm, 358 câu) và câu ví dụ 151 từ HSK2; Giáo trình quyển 1, 2, 4.
-- 2026-11-27: Viết lại CLAUDE.md theo quy tắc làm việc; nhận đặc tả tính năng 214 bộ thủ phồn thể.
 - 2026-09-01: Thêm học theo bài từ Giáo trình Hán ngữ.

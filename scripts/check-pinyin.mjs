@@ -13,6 +13,16 @@ const BASE = { ā: "a", á: "a", ǎ: "a", à: "a", ē: "e", é: "e", ě: "e", è
 // Cách đọc song song đều chuẩn (không dấu): chấp nhận cả hai
 const ALT = { 谁: ["shei", "shui"] };
 
+// Chữ đa âm mà pinyin-pro hay đoán sai theo ngữ cảnh: chấp nhận đúng các cách đọc liệt kê
+// (có dấu thanh). Chữ không nằm trong bảng vẫn phải khớp tham chiếu như cũ.
+const POLY = {
+  地: ["dì", "de"], 得: ["dé", "de", "děi"], 着: ["zhe", "zháo", "zhuó"], 了: ["le", "liǎo"],
+  还: ["hái", "huán"], 长: ["cháng", "zhǎng"], 只: ["zhǐ", "zhī"], 教: ["jiāo", "jiào"],
+  空: ["kōng", "kòng"], 发: ["fā", "fà"], 倒: ["dǎo", "dào"], 一: ["yī", "yí", "yì"],
+  参: ["cān", "shēn"], 中: ["zhōng", "zhòng"], 好: ["hǎo", "hào", "hāo"], 为: ["wèi", "wéi"],
+  喂: ["wèi", "wéi"], 校: ["xiào", "jiào"], 学: ["xué"], 种: ["zhǒng", "zhòng"], 重: ["zhòng", "chóng"],
+};
+
 // Câu đã duyệt tay, lệch tham chiếu có chủ đích (lý do ghi bên cạnh)
 const ACCEPT = new Set([
   "喂，你好！", // nghe điện thoại đọc wéi
@@ -26,6 +36,13 @@ const ACCEPT = new Set([
   "学校正在建新食堂。", // pinyin-pro ghép nhầm 校正; 学校 đọc xuéxiào
   "他放着好好的工作不做，非要去外面闯。", // 好好的 khẩu ngữ đọc hǎohāo
   "她是一个好学生。", // pinyin-pro ghép nhầm 好学 (hàoxué)
+  // HSK3 (ví dụ từ vựng): pinyin-pro tra sai theo ngữ cảnh
+  "这次会议有两百多人参加。", // 参加 cānjiā
+  "天慢慢地黑了。", "考试前要好好地复习。", "我们热情地欢迎客人。", // 地 trợ từ đọc de
+  "下个月我要离开一段时间，你好好照顾自己。", // 好好 hǎohāo
+  "为了学好汉语，他每天都看中文电视。", // 中文 Zhōngwén
+  "他长得像他爸爸。", "他跟爸爸长得一样。", // 长得 zhǎng de
+  "我住在三层，三零六号。", // số phòng đọc từng chữ số
 ]);
 
 const toneOf = (s) => { for (const c of s) if (TONES[c]) return TONES[c]; return 0; };
@@ -47,6 +64,18 @@ export function checkSentence(h, p) {
     if (hanChars[i] === "儿" && minePlain.slice(pos, pos + 2) !== "er") { continue; }
     const alt = ALT[hanChars[i]]?.find((a) => minePlain.startsWith(a, pos));
     if (alt) { pos += alt.length; continue; }
+    // chữ đa âm: khớp một trong các cách đọc hợp lệ (đúng cả thanh, hoặc gõ khinh thanh)
+    const poly = POLY[hanChars[i]]?.find((v) => {
+      const vp = plain(v);
+      if (!minePlain.startsWith(vp, pos)) return false;
+      const t = toneOf(mine.slice(pos, pos + vp.length));
+      return t === 0 || t === toneOf(v);
+    });
+    if (poly) {
+      pos += plain(poly).length;
+      if (minePlain[pos] === "r" && hanChars[i + 1] === "儿") pos += 1;
+      continue;
+    }
     if (!minePlain.startsWith(rPlain, pos)) {
       return [`lệch ở chữ ${hanChars[i]}: cần "${r}", pinyin gõ "${mine.slice(pos, pos + 8)}..."`];
     }
@@ -61,9 +90,16 @@ export function checkSentence(h, p) {
 }
 
 // Ca đối chứng
-if (!checkSentence("我爱你。", "Wǒ ái nǐ.")) {
-  console.error("LỖI: phép kiểm pinyin không bắt được ca đối chứng 我爱你 / Wǒ ái nǐ");
-  process.exit(1);
+const CONTROLS = [
+  ["我爱你。", "Wǒ ái nǐ."],
+  ["妹妹开心地笑了。", "Mèimei kāixīn dí xiào le."], // chữ đa âm đọc sai vẫn phải bị bắt
+  ["春天来了，小树新长出了叶子。", "Chūntiān lái le, xiǎo shù xīn chǎngchūle yèzi."],
+];
+for (const [h, p] of CONTROLS) {
+  if (!checkSentence(h, p)) {
+    console.error(`LỖI: phép kiểm pinyin không bắt được ca đối chứng ${h} / ${p}`);
+    process.exit(1);
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
