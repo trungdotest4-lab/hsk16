@@ -70,6 +70,7 @@ Bản điều chỉnh từ "Quy tắc làm việc với AI" (2026-11-27) cho ri�
 - Câu ví dụ có pinyin (ngữ pháp và `scripts/ex-hskN.json`) phải chạy `node --no-warnings scripts/check-pinyin.mjs` (dùng pinyin-pro, có ca đối chứng). Câu lệch có chủ đích thì thêm vào `ACCEPT` kèm lý do.
 - Bộ thủ phồn thể: dữ liệu `src/data/bothu.json` (không sửa tay), sinh từ `scripts/bothu/` (xem `docs/bo-thu-214.md`); trang `/bothu`, font chữ phồn thể dùng class `font-hanzi-tc`.
 - Deploy: push lên `main` thì Vercel tự deploy (https://hsk16.vercel.app). `vercel.json` khóa framework Next.js — không xóa, thiếu nó production trả 404 cho mọi trang. Repo GitHub để công khai.
+- Supabase: project `hsk16` (`lndxjrtfvsmvlwzjimyh`), URL và khóa publishable ghi thẳng trong `src/lib/supabase.ts`. Biến `NEXT_PUBLIC_SUPABASE_*` trên Vercel vẫn trỏ project cũ đã bị xóa nên code không đọc nữa. Gói miễn phí tự tạm dừng khi lâu không dùng. Tên đăng nhập được đổi thành `<tên>@hsk16.local`; project mới từ chối đuôi `.local` khi đăng ký, nên tài khoản hiện được tạo bằng SQL trực tiếp vào `auth.users`.
 - Schema Supabase nằm ở `supabase/schema.sql`. Chạy app local trên máy Mac bằng `scripts/start-mac-app.sh`.
 
 # Hướng đi
@@ -94,8 +95,8 @@ Bản điều chỉnh từ "Quy tắc làm việc với AI" (2026-11-27) cho ri�
 
 # Trạng thái (5 mục gần nhất, mục cũ hơn xem git log)
 
+- 2026-11-27: Chuyển app sang project Supabase `hsk16` (project cũ đã bị xóa, đăng nhập hỏng); tạo tài khoản hoainam, kimngan, phuongngan. Còn chờ: nút Đăng ký trong app bị từ chối vì đuôi `.local`; thông báo lỗi đăng nhập còn tiếng Anh.
 - 2026-11-27: Thêm câu ví dụ cho toàn bộ từ HSK3 (300) và HSK4 (600); phép kiểm pinyin chấp nhận chữ đa âm theo bảng POLY.
 - 2026-11-27: Thêm trang 214 bộ thủ phồn thể (/bothu): thẻ học, đố nhanh 30 giây, ôn 1-3-7-14 ngày, mở khóa 4 giai đoạn. Còn chờ: hình SVG gợi nhớ, xuất PDF.
 - 2026-11-27: Sửa production 404 bằng vercel.json (framework Next.js).
 - 2026-11-27: Thêm trang Ngữ pháp HSK1–6 (131 điểm, 358 câu) và câu ví dụ 151 từ HSK2; Giáo trình quyển 1, 2, 4.
-- 2026-09-01: Thêm học theo bài từ Giáo trình Hán ngữ.
