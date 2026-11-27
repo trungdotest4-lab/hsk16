@@ -37,6 +37,12 @@ const FEATURES = [
     desc: "Từ vựng thật trích từng bài trong sách Giáo trình Hán ngữ — học đúng thứ tự sách.",
   },
   {
+    href: "/nguphap",
+    hanzi: "法",
+    title: "Ngữ pháp HSK1–6",
+    desc: "131 điểm ngữ pháp trọng tâm, có cấu trúc, giải thích tiếng Việt và câu ví dụ nghe được.",
+  },
+  {
     href: "/onsai",
     hanzi: "错",
     title: "Sổ từ sai",
