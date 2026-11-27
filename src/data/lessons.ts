@@ -2,7 +2,12 @@
 // khác với bộ từ vựng HSK1-6 chính thức (xem hsk.ts): đây là từ vựng thật của
 // từng quyển/bài trong sách, trích trực tiếp từ Bảng từ vựng cuối mỗi quyển.
 // Quyển nào chưa có file .json thì coi như chưa có dữ liệu (đang bổ sung dần).
+// Quyển 1, 2, 4 sinh bằng scripts/build-lessons.mjs từ scripts/lessons/quyenN.tsv.
+// Số bài giữ đúng như sách in: quyển 1 bài 1-15, quyển 2 bài 16-30, quyển 4 bài 11-20.
+import quyen1 from "./lessons/quyen1.json";
+import quyen2 from "./lessons/quyen2.json";
 import quyen3 from "./lessons/quyen3.json";
+import quyen4 from "./lessons/quyen4.json";
 
 export type LessonWord = {
   h: string; // chữ Hán
@@ -19,7 +24,10 @@ export type Lesson = {
 
 // Khớp LEVEL_NUMBERS trong hsk.ts (1 quyển ~ 1 cấp độ HSK theo cách người dùng đang phân loại)
 export const COURSEBOOKS: Partial<Record<number, Lesson[]>> = {
+  1: quyen1 as Lesson[],
+  2: quyen2 as Lesson[],
   3: quyen3 as Lesson[],
+  4: quyen4 as Lesson[],
 };
 
 export function hasCoursebook(level: number): boolean {
