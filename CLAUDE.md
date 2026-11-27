@@ -68,6 +68,8 @@ Bản điều chỉnh từ "Quy tắc làm việc với AI" (2026-11-27) cho ri�
 - Dữ liệu Giáo trình Hán ngữ quyển 1, 2 và 4 được chép tay từ bảng từ vựng cuối sách vào `scripts/lessons/quyenN.tsv`, rồi chạy `node scripts/build-lessons.mjs --check` để sinh `src/data/lessons/quyenN.json`. Số bài giữ đúng như sách in: quyển 1 bài 1–15, quyển 2 bài 16–30, quyển 4 bài 11–20. Các chỗ sách in sai đã sửa được ghi trong `scripts/lessons/GHI-CHU.md`. Quyển 3 có sẵn từ trước, chưa có file nguồn TSV. File PDF lấy từ thư mục Drive công khai "Giáo trình Hán ngữ 6 quyển PDF".
 - Ngữ pháp HSK1–6 nằm ở `src/data/grammar/hsk1.ts` … `hsk6.ts`, hiển thị ở trang `/nguphap`. Nguồn tài liệu và các lỗi đã sửa ghi trong `scripts/grammar/GHI-CHU.md`.
 - Câu ví dụ có pinyin (ngữ pháp và `scripts/ex-hskN.json`) phải chạy `node --no-warnings scripts/check-pinyin.mjs` (dùng pinyin-pro, có ca đối chứng). Câu lệch có chủ đích thì thêm vào `ACCEPT` kèm lý do.
+- Bộ thủ phồn thể: dữ liệu `src/data/bothu.json` (không sửa tay), sinh từ `scripts/bothu/` (xem `docs/bo-thu-214.md`); trang `/bothu`, font chữ phồn thể dùng class `font-hanzi-tc`.
+- Deploy: push lên `main` thì Vercel tự deploy (https://hsk16.vercel.app). `vercel.json` khóa framework Next.js — không xóa, thiếu nó production trả 404 cho mọi trang. Repo GitHub để công khai.
 - Schema Supabase nằm ở `supabase/schema.sql`. Chạy app local trên máy Mac bằng `scripts/start-mac-app.sh`.
 
 # Hướng đi
@@ -84,7 +86,7 @@ Bản điều chỉnh từ "Quy tắc làm việc với AI" (2026-11-27) cho ri�
   - ôn tập theo chu kỳ 1-3-7-14 ngày;
   - mở khóa lần lượt 4 giai đoạn 50/55/55/54.
 - Khác phần HSK hiện có: phần HSK dùng chữ giản thể, phần bộ thủ chỉ dùng phồn thể. Không trộn dữ liệu của hai phần.
-- Trạng thái: đã nhận đặc tả, chưa chốt thời điểm làm.
+- Trạng thái: đã làm trang /bothu (2026-11-27). Còn chờ: hình SVG gợi nhớ, xuất PDF trong app, thứ tự nét chuẩn Đài Loan.
 
 # Bài học dự án
 
@@ -92,8 +94,8 @@ Bản điều chỉnh từ "Quy tắc làm việc với AI" (2026-11-27) cho ri�
 
 # Trạng thái (5 mục gần nhất, mục cũ hơn xem git log)
 
-- 2026-11-27: Thêm trang Ngữ pháp HSK1–6 (131 điểm, 358 câu ví dụ) và câu ví dụ cho 151 từ HSK2. Câu ví dụ HSK3–4 chờ duyệt mẫu HSK2. Chưa commit.
-- 2026-11-27: Thêm Giáo trình Hán ngữ quyển 1 (366 từ), quyển 2 (461 từ) và quyển 4 (389 từ) vào trang Giáo trình. Chưa commit.
-- 2026-11-27: Viết lại CLAUDE.md theo quy tắc làm việc; nhận đặc tả tính năng 214 bộ thủ phồn thể, chưa chốt thời điểm làm.
+- 2026-11-27: Thêm trang 214 bộ thủ phồn thể (/bothu): thẻ học, đố nhanh 30 giây, ôn 1-3-7-14 ngày, mở khóa 4 giai đoạn. Còn chờ: hình SVG gợi nhớ, xuất PDF.
+- 2026-11-27: Sửa production 404 bằng vercel.json (framework Next.js).
+- 2026-11-27: Thêm trang Ngữ pháp HSK1–6 (131 điểm, 358 câu) và câu ví dụ 151 từ HSK2; Giáo trình quyển 1, 2, 4.
+- 2026-11-27: Viết lại CLAUDE.md theo quy tắc làm việc; nhận đặc tả tính năng 214 bộ thủ phồn thể.
 - 2026-09-01: Thêm học theo bài từ Giáo trình Hán ngữ.
-- 2026-08-31: Thêm câu ví dụ, sổ lỗi sai, PWA/offline.

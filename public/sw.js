@@ -1,7 +1,7 @@
 // Service worker tối giản: cho phép học offline vì toàn bộ dữ liệu từ vựng
 // và tiến độ (localStorage) đã nằm sẵn trên máy — chỉ cần cache HTML + JS/CSS.
 // Tăng số ở CACHE mỗi khi đổi chiến lược cache để buộc dọn cache cũ.
-const CACHE = "hsk16-v3";
+const CACHE = "hsk16-v4";
 
 const APP_SHELL = [
   "/",
@@ -9,6 +9,7 @@ const APP_SHELL = [
   "/flashcards",
   "/giaotrinh",
   "/nguphap",
+  "/bothu",
   "/onsai",
   "/quiz",
   "/viet",

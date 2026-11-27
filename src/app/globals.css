@@ -13,6 +13,11 @@ body {
   font-family: var(--font-hanzi);
 }
 
+/* Chữ phồn thể theo dáng chữ Đài Loan (phần bộ thủ) */
+.font-hanzi-tc {
+  font-family: var(--font-hanzi-tc), "PingFang TC", "Microsoft JhengHei", sans-serif;
+}
+
 /* Hiệu ứng lật thẻ flashcard */
 .flip-card {
   perspective: 1200px;

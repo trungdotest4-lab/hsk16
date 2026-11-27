@@ -37,11 +37,14 @@ function ensureListeners() {
   window.addEventListener("click", unlock, { once: true, capture: true });
 }
 
-function pickChineseVoice(): SpeechSynthesisVoice | undefined {
+export type ZhLang = "zh-CN" | "zh-TW";
+
+function pickChineseVoice(lang: ZhLang): SpeechSynthesisVoice | undefined {
   if (voices.length === 0) loadVoices();
-  // ưu tiên zh-CN, sau đó bất kỳ giọng zh nào
+  // ưu tiên đúng vùng (zh-CN cho HSK, zh-TW cho phần bộ thủ phồn thể), sau đó bất kỳ giọng zh nào
+  const want = lang.toLowerCase();
   return (
-    voices.find((v) => v.lang.replace("_", "-").toLowerCase().startsWith("zh-cn")) ??
+    voices.find((v) => v.lang.replace("_", "-").toLowerCase().startsWith(want)) ??
     voices.find((v) => v.lang.toLowerCase().startsWith("zh"))
   );
 }
@@ -52,7 +55,7 @@ function pickChineseVoice(): SpeechSynthesisVoice | undefined {
  *   thật, hoặc sau ~1.2s vẫn không thấy bắt đầu phát — dấu hiệu máy không
  *   có giọng đọc tiếng Trung). Dùng để hiển thị gợi ý cho người dùng.
  */
-export function speak(text: string, onFail?: () => void) {
+export function speak(text: string, onFail?: () => void, lang: ZhLang = "zh-CN") {
   if (!isTTSSupported()) {
     onFail?.();
     return;
@@ -65,9 +68,9 @@ export function speak(text: string, onFail?: () => void) {
   if (synth.paused) synth.resume();
 
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = "zh-CN";
+  u.lang = lang;
   u.rate = 0.85;
-  const voice = pickChineseVoice();
+  const voice = pickChineseVoice(lang);
   if (voice) u.voice = voice;
 
   let settled = false;

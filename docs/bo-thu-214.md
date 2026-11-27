@@ -47,8 +47,17 @@ Người học là người Việt ở Đài Loan, làm cơ khí/CAD. Học và 
 - Xuất PDF thật, mở xem ít nhất: 1 bộ thường, 1 bộ có biến thể (靑/青), 1 bộ hiếm. Kiểm pinyin/zhuyin các từ đọc đặc biệt.
 - Mỗi phép kiểm có 1 ca đối chứng cố ý sai để chắc bộ kiểm hoạt động.
 
+## Trạng thái (2026-11-27)
+Đã làm (trang `/bothu`):
+- Dữ liệu 214 bộ, 642 ví dụ, trích từ GD1–GD4 PDF bằng `scripts/bothu/extract-gd.py`, sửa lỗi qua `scripts/bothu/fixes.json`, sinh bằng `node --no-warnings scripts/bothu/build.mjs` (tự chạy `check.mjs`: đủ 214 bộ, NFKC Khang Hy, đúng 3 ví dụ, không chữ giản thể, đối chiếu pinyin; có ca đối chứng).
+- Thẻ học: chữ bộ, biến thể, số Khang Hy, số nét, Hán Việt, pinyin + zhuyin, nghĩa, mẹo nhớ (ẩn được để tự nhớ), hoạt ảnh thứ tự nét, 3 từ ví dụ có chiết tự và nút nghe (ưu tiên giọng zh-TW).
+- Ôn tập: đố nhanh 30 giây, 3 kiểu (từ → bộ, nghĩa → bộ, bộ → gõ từ ví dụ), sai thì hiện thẻ giải thích và làm lại, ôn ngắt quãng 1-3-7-14 ngày (khóa `bt:<số Khang Hy>` trong lib/srs.ts, đồng bộ Supabase như từ vựng).
+- Mở khóa: giai đoạn N mở khi mọi bộ giai đoạn N-1 đã trả lời đúng ít nhất một lần.
+
 ## Việc đang chờ
-- Chưa chốt thời điểm làm.
+- Hình SVG gợi nhớ cho từng bộ: chưa làm (file GD PDF không có hình). Thẻ học có nút ẩn mẹo nhớ để tự thử nhớ thay cho ẩn hình.
+- Xuất PDF A4 in 2 mặt trong app: chưa làm; người dùng đã có sẵn bộ PDF GD1–GD4.
+- Thứ tự nét: dữ liệu hanzi-writer theo chuẩn đại lục, vài chữ Đài Loan viết khác thứ tự; chưa có nguồn dữ liệu nét chuẩn Đài Loan.
 
 ## Đã bác gì, vì sao
 - Ảnh bitmap nặng và hình có bản quyền: tốn dữ liệu, vướng bản quyền. Dùng SVG tự vẽ.

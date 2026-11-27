@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Be_Vietnam_Pro, Noto_Sans_SC } from "next/font/google";
+import { Be_Vietnam_Pro, Noto_Sans_SC, Noto_Sans_TC } from "next/font/google";
 import Link from "next/link";
 import { RegisterSW } from "@/components/RegisterSW";
 import "./globals.css";
@@ -14,6 +14,14 @@ const notoSC = Noto_Sans_SC({
   variable: "--font-hanzi",
   weight: ["400", "500", "700"],
   subsets: ["latin"],
+});
+
+// Chữ phồn thể (phần bộ thủ, chuẩn Đài Loan): không preload để các trang HSK không phải tải thêm
+const notoTC = Noto_Sans_TC({
+  variable: "--font-hanzi-tc",
+  weight: ["400", "700"],
+  subsets: ["latin"],
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -39,6 +47,7 @@ const NAV = [
   { href: "/flashcards", label: "Flashcard" },
   { href: "/giaotrinh", label: "Giáo trình" },
   { href: "/nguphap", label: "Ngữ pháp" },
+  { href: "/bothu", label: "Bộ thủ" },
   { href: "/viet", label: "Luyện viết" },
   { href: "/quiz", label: "Trắc nghiệm" },
   { href: "/onsai", label: "Từ sai" },
@@ -50,7 +59,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="vi"
-      className={`${beVietnam.variable} ${notoSC.variable} h-full antialiased`}
+      className={`${beVietnam.variable} ${notoSC.variable} ${notoTC.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100">
         <RegisterSW />

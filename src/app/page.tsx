@@ -43,6 +43,12 @@ const FEATURES = [
     desc: "131 điểm ngữ pháp trọng tâm, có cấu trúc, giải thích tiếng Việt và câu ví dụ nghe được.",
   },
   {
+    href: "/bothu",
+    hanzi: "部",
+    title: "214 bộ thủ phồn thể",
+    desc: "Học bộ thủ theo 4 giai đoạn với mẹo nhớ, từ ví dụ Đài Loan, chiết tự, đố nhanh 30 giây và ôn ngắt quãng.",
+  },
+  {
     href: "/onsai",
     hanzi: "错",
     title: "Sổ từ sai",

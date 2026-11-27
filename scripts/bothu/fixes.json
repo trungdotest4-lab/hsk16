@@ -1,0 +1,15 @@
+{
+  "_note": "Sửa lỗi trong dữ liệu gốc (GD1-GD4 PDF). Khóa: số Khang Hy -> từ ví dụ -> các trường cần thay. Lý do ghi ở 'why'.",
+  "14": { "冗長": { "pinyin": "rǒngcháng", "zhuyin": "ㄖㄨㄥˇ ㄔㄤˊ", "why": "長 = dài đọc cháng" } },
+  "54": { "延長": { "pinyin": "yáncháng", "zhuyin": "ㄧㄢˊ ㄔㄤˊ", "why": "長 = dài đọc cháng" } },
+  "71": { "無法": { "pinyin": "wúfǎ", "vi": "Không thể", "why": "lỗi tách PDF: chữ K của 'Không' rơi sang cột pinyin" } },
+  "91": { "照片": { "pinyin": "zhàopiàn", "zhuyin": "ㄓㄠˋ ㄆㄧㄢˋ", "why": "Đài Loan đọc 片 là piàn (từ điển Bộ Giáo dục)" } },
+  "108": { "盡量": { "pinyin": "jìnliàng", "zhuyin": "ㄐㄧㄣˋ ㄌㄧㄤˋ", "why": "Đài Loan: 盡量 đọc jìn; jǐn là cách đọc của 儘量/尽量" } },
+  "141": { "處理": { "pinyin": "chǔlǐ", "zhuyin": "ㄔㄨˇ ㄌㄧˇ", "why": "處 = xử lý (động từ) đọc chǔ" } },
+  "168": {
+    "長度": { "pinyin": "chángdù", "zhuyin": "ㄔㄤˊ ㄉㄨˋ", "why": "長 = dài đọc cháng" },
+    "很長": { "pinyin": "hěncháng", "zhuyin": "ㄏㄣˇ ㄔㄤˊ", "why": "長 = dài đọc cháng" }
+  },
+  "202": { "黏貼": { "pinyin": "niántiē", "zhuyin": "ㄋㄧㄢˊ ㄊㄧㄝ", "why": "Đài Loan đọc 黏 là nián; zhān là cách đọc của 粘 ở đại lục" } },
+  "204": { "縫補": { "pinyin": "féngbǔ", "zhuyin": "ㄈㄥˊ ㄅㄨˇ", "why": "縫 = khâu (động từ) đọc féng; fèng là danh từ 'khe hở'" } }
+}
