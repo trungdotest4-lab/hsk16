@@ -132,6 +132,43 @@ Check ($tm3.Count -eq 1 -and (Find-CadTm $tm3 $src).edited -and (Find-CadTm $tm3
 Check (-not (Set-CadTm $tm3 $src '   ' 'x' $false) -and (Find-CadTm $tm3 $src).vi -ceq 'Bản sửa tay (ca kiểm thử)') 'đối chứng: bản dịch rỗng không ghi đè'
 Remove-Item -LiteralPath (Split-Path -Parent $tmPath) -Recurse -Force
 
+# 7d. Đồng bộ thư viện giữa các máy qua thư mục chung (Google Drive): mỗi máy 1 file, đọc gộp
+$sync = Join-Path $env:TEMP "cad-dich-sync-$PID"
+$localTm = Join-Path $env:TEMP "cad-dich-sync-local-$PID.json"
+[void](New-Item -ItemType Directory -Path $sync -Force)
+function New-TmItem($Src, $Vi, $At, [bool]$Edited) { [pscustomobject]@{ src = $Src; vi = $Vi; model = 'deepseek-flash'; edited = $Edited; at = $At } }
+function Write-TmFile($Path, $Items) { Write-CadJson $Path ([ordered]@{ format = 'hsk16-translation-memory'; version = 1; items = @($Items) }) }
+$sX = $V.segment[0].input; $sY = $V.segment[2].input; $sZ = $V.segment[3].input; $sW = $V.segment[4].input
+Write-TmFile (Join-Path $sync 'translation-memory-PCA.json') @(
+  (New-TmItem $sX 'X bản AI, lưu sau' '2026-01-02T08:00:00' $false),
+  (New-TmItem $sY 'Y bản cũ' '2026-01-01T08:00:00' $false),
+  (New-TmItem $sZ 'Z chỉ có ở máy A' '2026-01-01T09:00:00' $false))
+Write-TmFile (Join-Path $sync 'translation-memory-MACB.json') @(
+  (New-TmItem $sX 'X bản sửa tay, lưu trước' '2026-01-01T07:00:00' $true),
+  (New-TmItem $sY 'Y bản mới' '2026-01-03T08:00:00' $false))
+[IO.File]::WriteAllText((Join-Path $sync 'translation-memory-HONG.json'), '{ "items": [ hỏng')
+Write-TmFile $localTm @((New-TmItem $sW 'W lưu trên máy trước khi bật đồng bộ' '2025-12-31T08:00:00' $false))
+$scfg = [pscustomobject]@{ TmPath = $localTm; TmSyncDir = $sync }
+$files = Get-CadTmFiles $scfg
+$me = Get-CadMachineName
+Check ($files.Own -eq (Join-Path $sync "translation-memory-$me.json") -and @($files.Read).Count -eq 5) "đồng bộ: máy này ghi translation-memory-$me.json, đọc $(@($files.Read).Count) file (3 file trong thư mục + thư viện cũ + file của máy này)"
+$r = Import-CadTmFiles $files.Read
+$m = $r.Map
+Check ((Find-CadTm $m $sX).vi -ceq 'X bản sửa tay, lưu trước') 'cùng câu: bản sửa tay thắng bản AI dù lưu trước'
+Check ((Find-CadTm $m $sY).vi -ceq 'Y bản mới') 'cùng câu, cùng loại: bản lưu sau thắng'
+Check ((Find-CadTm $m $sZ) -and (Find-CadTm $m $sW) -and $m.Count -eq 4) "gộp đủ câu của mọi máy và thư viện cũ: $($m.Count) câu"
+Check (@($r.Errors).Count -eq 1 -and $r.Errors[0].Path -like '*HONG.json') 'đối chứng: file hỏng bị bỏ qua và báo lỗi, các file khác vẫn đọc được'
+$rev = Import-CadTmFiles @($files.Read | Sort-Object -Descending)
+Check (((@($rev.Map.Values) | ForEach-Object { $_.vi } | Sort-Object) -join '|') -ceq ((@($m.Values) | ForEach-Object { $_.vi } | Sort-Object) -join '|')) 'đối chứng: đọc theo thứ tự ngược cho cùng kết quả'
+$stamp1 = Get-CadTmStamp $files.Read
+Save-CadTm $files.Own $m
+$files2 = Get-CadTmFiles $scfg
+Check ((Get-CadTmStamp $files2.Read) -ne $stamp1 -and (Import-CadTm $files.Own).Count -eq 4) 'lưu: file của máy này có đủ 4 câu, dấu thay đổi đổi theo'
+Check (-not (Merge-CadTmItem $m (New-TmItem $sX 'X bản AI mới hơn' '2026-02-01T08:00:00' $false)) -and (Find-CadTm $m $sX).edited) 'bản AI mới hơn không đè bản sửa tay'
+Check ((Get-CadTmTime ([pscustomobject]@{ at = [datetime]'2026-01-02T08:00:00' })) -eq '2026-01-02T08:00:00') 'giờ lưu đọc đúng cả khi JSON trả về kiểu DateTime'
+Remove-Item -LiteralPath $sync -Recurse -Force
+Remove-Item -LiteralPath $localTm -Force
+
 # 8. Hàng chờ + add-terms.mjs chạy thật (trên bản sao tạm của file dữ liệu)
 $node = Find-CadNode $Cfg
 if (-not $node) {

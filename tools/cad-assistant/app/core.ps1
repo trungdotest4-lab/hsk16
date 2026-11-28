@@ -17,6 +17,7 @@ function Get-CadConfig([string]$Root) {
     IgnorePath     = Join-Path $Root 'data\scan-ignore.txt'
     SavedPath      = Join-Path $Root 'data\saved-cad-words.json'
     TmPath         = Join-Path $Root 'data\translation-memory.json'   # thư viện bản dịch cả câu, không đưa lên git
+    TmSyncDir      = ''   # thư mục đồng bộ (Google Drive...): mỗi máy ghi 1 file riêng ở đây, đọc gộp file của mọi máy
     WatchSelection = $true      # bôi chọn chữ bằng chuột (kéo) ở ứng dụng bất kỳ là dịch, không cần Ctrl+C
     SelectionIgnore = @('acad') # tên tiến trình bỏ qua khi bôi chọn (AutoCAD đã có lệnh DC)
     NodePath       = ''   # để trống: tự tìm node.exe
@@ -182,17 +183,89 @@ function Get-CadTmKey([string]$Text) {
   return (($Text.Normalize([Text.NormalizationForm]::FormKC) -replace '\s+', ' ').Trim())
 }
 
+# Thời điểm lưu dạng yyyy-MM-ddTHH:mm:ss (PowerShell 7 tự đổi chuỗi ngày trong JSON thành DateTime)
+function Get-CadTmTime($Item) {
+  $at = $Item.at
+  if ($at -is [datetime]) { return $at.ToString('yyyy-MM-ddTHH:mm:ss') }
+  return [string]$at
+}
+
+function Read-CadTmItems([string]$Path) {
+  $obj = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8).TrimStart([char]0xFEFF) | ConvertFrom-Json
+  return @($obj.items | Where-Object { $_ })
+}
+
+# Gộp 1 câu vào thư viện: bản sửa tay thắng bản AI; cùng loại thì bản lưu sau thắng. Trả $true nếu thư viện đổi.
+function Merge-CadTmItem($Tm, $Item) {
+  if (-not $Item -or -not $Item.src -or -not $Item.vi) { return $false }
+  $key = Get-CadTmKey ([string]$Item.src)
+  if (-not $key) { return $false }
+  $old = $null
+  if ($Tm.TryGetValue($key, [ref]$old)) {
+    $oldEdited = [bool]$old.edited
+    $newEdited = [bool]$Item.edited
+    if ($oldEdited -and -not $newEdited) { return $false }
+    if ($oldEdited -eq $newEdited -and [string]::CompareOrdinal((Get-CadTmTime $Item), (Get-CadTmTime $old)) -le 0) { return $false }
+  }
+  $Tm[$key] = $Item
+  return $true
+}
+
+function New-CadTm { return ,(New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)) }
+
+# Đọc 1 file thư viện (file hỏng thì báo lỗi)
 function Import-CadTm([string]$Path) {
-  $map = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+  $map = New-CadTm
   if ($Path -and (Test-Path -LiteralPath $Path)) {
-    $obj = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8).TrimStart([char]0xFEFF) | ConvertFrom-Json
-    foreach ($it in @($obj.items)) {
-      if (-not $it -or -not $it.src -or -not $it.vi) { continue }
-      $key = Get-CadTmKey ([string]$it.src)
-      if ($key) { $map[$key] = $it }
-    }
+    foreach ($it in (Read-CadTmItems $Path)) { [void](Merge-CadTmItem $map $it) }
   }
   return ,$map
+}
+
+# Đọc và gộp nhiều file. File hỏng thì bỏ qua và ghi vào Errors, các file khác vẫn được đọc.
+function Import-CadTmFiles([string[]]$Paths) {
+  $map = New-CadTm
+  $errors = New-Object System.Collections.Generic.List[object]
+  foreach ($p in $Paths) {
+    if (-not $p -or -not (Test-Path -LiteralPath $p)) { continue }
+    try { foreach ($it in (Read-CadTmItems $p)) { [void](Merge-CadTmItem $map $it) } }
+    catch { $errors.Add([pscustomobject]@{ Path = $p; Message = $_.Exception.Message }) }
+  }
+  return [pscustomobject]@{ Map = $map; Errors = $errors.ToArray() }
+}
+
+function Get-CadMachineName {
+  $n = $env:COMPUTERNAME
+  if (-not $n) { $n = [Environment]::MachineName }
+  return (($n -replace '[^A-Za-z0-9_-]', '_').Trim('_'))
+}
+
+# Own: file máy này ghi. Read: mọi file cần đọc gộp.
+# Có TmSyncDir: ghi translation-memory-<tên máy>.json trong thư mục đó, đọc mọi translation-memory-*.json ở đó,
+# cộng thư viện cũ trên máy (TmPath) để câu đã lưu trước khi bật đồng bộ được chép sang ở lần lưu sau.
+function Get-CadTmFiles($Cfg) {
+  $read = New-Object System.Collections.Generic.List[string]
+  $own = [string]$Cfg.TmPath
+  $dir = [string]$Cfg.TmSyncDir
+  if ($dir) {
+    # Không dùng Join-Path: Windows PowerShell 5.1 báo lỗi khi ổ chưa có (Google Drive chưa chạy, chưa có ổ G:)
+    $own = [IO.Path]::Combine($dir, ('translation-memory-{0}.json' -f (Get-CadMachineName)))
+    if (Test-Path -LiteralPath $dir) {
+      foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter 'translation-memory-*.json' -File -ErrorAction SilentlyContinue)) { $read.Add($f.FullName) }
+    }
+    if ($Cfg.TmPath -and (Test-Path -LiteralPath $Cfg.TmPath)) { $read.Add([string]$Cfg.TmPath) }
+  }
+  if (-not ($read | Where-Object { $_ -eq $own })) { $read.Add($own) }
+  return [pscustomobject]@{ Own = $own; Read = $read.ToArray() }
+}
+
+# Dấu thay đổi của các file (đường dẫn, cỡ, giờ ghi): đổi thì đọc gộp lại
+function Get-CadTmStamp([string[]]$Paths) {
+  $parts = foreach ($p in $Paths) {
+    $fi = New-Object IO.FileInfo $p
+    if ($fi.Exists) { '{0}|{1}|{2}' -f $fi.FullName, $fi.Length, $fi.LastWriteTimeUtc.Ticks }
+  }
+  return (@($parts) -join ';')
 }
 
 function Find-CadTm($Tm, [string]$Text) {
@@ -215,7 +288,7 @@ function Set-CadTm($Tm, [string]$Text, [string]$Vi, [string]$Model, [bool]$Edite
 }
 
 function Save-CadTm([string]$Path, $Tm) {
-  $items = @($Tm.Values | Sort-Object { [string]$_.at })
+  $items = @($Tm.Values | Sort-Object { Get-CadTmTime $_ })
   Write-CadJson $Path ([ordered]@{ format = 'hsk16-translation-memory'; version = 1; items = $items })
 }
 

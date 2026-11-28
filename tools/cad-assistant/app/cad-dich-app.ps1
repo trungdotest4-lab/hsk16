@@ -39,17 +39,42 @@ $App = @{
   FileStamp = $null; ScanStamp = $null; LastText = ''; LastClip = $null; OwnClip = $null; Segs = @()
   Job = $null; NodeJob = $null; Pending = (New-Object System.Collections.Generic.List[object])
   Tick = 0; AiOffline = $false; Cloud = (Test-CadCloudAi $Cfg); Scan = $null; Modal = $false; Node = (Find-CadNode $Cfg)
-  Tm = $null; TmHit = $false; Win = $false; MouseDown = $null; SelJob = $null; SelRs = $null; LastSel = ''
+  Tm = $null; TmHit = $false; TmFiles = $null; TmStamp = ''; Win = $false; MouseDown = $null; SelJob = $null; SelRs = $null; LastSel = ''
 }
 $Categories = @('vật liệu', 'gia công', 'lắp đặt', 'ghi chú')
 
-# Thư viện bản dịch. File hỏng thì cất bản sao .bad rồi bắt đầu thư viện trống (không ghi đè mất dữ liệu cũ).
-try { $App.Tm = Import-CadTm $Cfg.TmPath }
-catch {
-  Write-Log "TM: $($_.Exception.Message)"
-  try { Copy-Item -LiteralPath $Cfg.TmPath -Destination "$($Cfg.TmPath).bad-$((Get-Date).ToString('yyyyMMddHHmmss'))" } catch { }
-  $App.Tm = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+# Thư viện bản dịch (đọc gộp file của mọi máy nếu có TmSyncDir). File của chính máy này bị hỏng thì cất bản sao
+# .bad trước, vì lần lưu sau sẽ ghi đè lên nó.
+function Import-Tm {
+  $App.TmFiles = Get-CadTmFiles $Cfg
+  $r = Import-CadTmFiles $App.TmFiles.Read
+  foreach ($e in $r.Errors) {
+    Write-Log "TM: $($e.Path): $($e.Message)"
+    if ($e.Path -eq $App.TmFiles.Own) {
+      try { Copy-Item -LiteralPath $e.Path -Destination "$($e.Path).bad-$((Get-Date).ToString('yyyyMMddHHmmss'))" } catch { }
+    }
+  }
+  $App.TmStamp = Get-CadTmStamp $App.TmFiles.Read
+  return ,$r.Map
 }
+
+# Máy khác vừa lưu thêm câu (Google Drive đã đồng bộ file về): gộp vào thư viện đang dùng
+function Sync-Tm {
+  $files = Get-CadTmFiles $Cfg
+  $stamp = Get-CadTmStamp $files.Read
+  if ($stamp -eq $App.TmStamp) { return }
+  $App.TmFiles = $files
+  $App.TmStamp = $stamp
+  $r = Import-CadTmFiles $files.Read
+  $n = 0
+  foreach ($it in $r.Map.Values) { if (Merge-CadTmItem $App.Tm $it) { $n++ } }
+  if ($n) { Write-Log "TM: gộp $n câu từ máy khác" }
+}
+
+$App.Tm = New-CadTm
+try { $App.Tm = Import-Tm } catch { Write-Log "TM: $($_.Exception.Message)" }
+if (-not $App.TmFiles) { $App.TmFiles = [pscustomobject]@{ Own = $Cfg.TmPath; Read = @($Cfg.TmPath) } }
+if ($Cfg.TmSyncDir) { Write-Log "TM: đồng bộ qua $($Cfg.TmSyncDir), máy này ghi $($App.TmFiles.Own), $($App.Tm.Count) câu" }
 
 # Hàm Windows để biết chuột đang bấm và cửa sổ nào đang được dùng (dịch khi bôi chọn, popup không cướp con trỏ).
 # Máy chặn Add-Type (chế độ ConstrainedLanguage) thì tắt hai việc đó, phần còn lại vẫn chạy.
@@ -320,7 +345,7 @@ function Show-Note([string]$Text, [bool]$Passive) {
     $txtAi.Text = [string]$hit.vi
     Set-AiBox $true
     $how = if ($hit.edited) { 'bản đã sửa tay' } else { "AI $($hit.model)" }
-    Set-Status "$($lblStatus.Text)  Bản dịch lấy từ thư viện ($how, lưu $(([string]$hit.at).Replace('T', ' '))), không gọi AI."
+    Set-Status "$($lblStatus.Text)  Bản dịch lấy từ thư viện ($how, lưu $((Get-CadTmTime $hit).Replace('T', ' '))), không gọi AI."
     Show-Popup $Passive
     return
   }
@@ -335,8 +360,17 @@ function Save-TmEntry([string]$Text, [string]$Vi, [string]$Model, [bool]$Edited)
   $old = Find-CadTm $App.Tm $Text
   if (-not $Edited -and $old -and $old.edited) { return 'Thư viện vẫn giữ bản đã sửa tay (bấm Lưu bản dịch để thay).' }
   if (-not (Set-CadTm $App.Tm $Text $Vi $Model $Edited)) { return '' }
-  try { Save-CadTm $Cfg.TmPath $App.Tm; return "Đã lưu vào thư viện ($($App.Tm.Count) câu)." }
-  catch { Write-Log "TM: $($_.Exception.Message)"; return "Không ghi được thư viện: $($_.Exception.Message)" }
+  try {
+    Save-CadTm $App.TmFiles.Own $App.Tm
+    $App.TmStamp = Get-CadTmStamp $App.TmFiles.Read
+    return "Đã lưu vào thư viện ($($App.Tm.Count) câu)."
+  } catch {
+    Write-Log "TM: $($App.TmFiles.Own): $($_.Exception.Message)"
+    if ($App.TmFiles.Own -eq $Cfg.TmPath) { return "Không ghi được thư viện: $($_.Exception.Message)" }
+    # Thư mục đồng bộ không ghi được (Google Drive chưa chạy, mất ổ G:...): lưu tạm trên máy, lần sau tự chép sang
+    try { Save-CadTm $Cfg.TmPath $App.Tm; return 'Chưa ghi được vào thư mục đồng bộ, đã lưu tạm trên máy (lần lưu sau tự chép sang).' }
+    catch { return "Không ghi được thư viện: $($_.Exception.Message)" }
+  }
 }
 
 # ---------- Dịch khi bôi chọn chữ ----------
@@ -1007,6 +1041,7 @@ $timer.add_Tick({
           }
         }
       }
+      if ($Cfg.TmSyncDir -and ($App.Tick % 25 -eq 0)) { try { Sync-Tm } catch { Write-Log "TM sync: $($_.Exception.Message)" } }   # 5 giây/lần
       if ($miSel.Checked -and $App.Win) { Test-Selection }
       Test-SelJob
       Test-AiJob

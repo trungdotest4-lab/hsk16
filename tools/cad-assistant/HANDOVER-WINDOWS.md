@@ -134,6 +134,17 @@ Kiểm trên máy thật, ghi lại kết quả từng ứng dụng để báo v
 4. Kéo chọn đối tượng trong AutoCAD: không được bật popup.
 5. Có DeepSeek: dịch một câu, đóng popup, bôi chọn lại đúng câu đó: dòng trạng thái phải ghi "Bản dịch lấy từ thư viện" và không tốn token.
 
+### Bước 9 (tùy chọn): đồng bộ thư viện bản dịch qua Google Drive
+
+Chỉ làm khi người dùng muốn và máy cài được Google Drive for desktop.
+
+1. `test-gia-lap.bat`: phần 7d (gộp file nhiều máy) phải đạt.
+2. Người dùng cài Google Drive for desktop, đăng nhập, tạo thư mục `TroLyDich`. Kiểm đường dẫn bằng `dir "G:\My Drive\TroLyDich"` (giao diện tiếng Việt có thể là `G:\Drive của tôi`).
+3. Thêm `"TmSyncDir": "G:\\My Drive\\TroLyDich"` vào `config.json` (giữ các mục đang có). Thoát rồi mở lại trợ lý.
+4. `%TEMP%\cad-dich-app.log` phải có dòng `TM: đồng bộ qua ..., máy này ghi ...translation-memory-<tên máy>.json`.
+5. Dịch một câu mới: trong thư mục Drive phải xuất hiện `translation-memory-<tên máy>.json`.
+6. Báo về: đường dẫn thật của thư mục Drive và tên file máy này ghi.
+
 ## 4. Khi có lỗi: cần báo lại cho máy Mac
 
 - Toàn bộ cửa sổ đen của `test-gia-lap.bat` (dòng `TRƯỢT`).
@@ -156,4 +167,5 @@ Kiểm trên máy thật, ghi lại kết quả từng ứng dụng để báo v
 - **Từ điển phồn thể nền** trong `data/sources/` mà yêu cầu nhắc tới: hiện chưa có thư mục này. Từ điển chỉ gồm 64 thuật ngữ CAD và dữ liệu bộ thủ của `/bothu`.
 - **DeepSeek:** `core.ps1` dựng thân yêu cầu (`New-CadDeepSeekBody`: `deepseek-flash`, `thinking: {type: "disabled"}`), đọc trả lời (`ConvertFrom-CadDeepSeekReply`: `choices[0].message.content`, `usage.total_tokens`) và phân loại mã lỗi (`Get-CadAiErrorKind`: 401 khóa sai, 402 hết tiền, 429/503 quá tải, 0 mất mạng). Luồng nền trong `cad-dich-app.ps1` chỉ gửi HTTP, bật TLS 1.2, dùng proxy hệ thống, gửi khóa ở header `Authorization: Bearer`. Khóa lấy theo thứ tự: `$env:DEEPSEEK_API_KEY`, biến môi trường người dùng, `config.json`.
 - **Bôi chọn:** `Test-Selection` (nhịp 200 ms, `GetAsyncKeyState`, kéo từ 8 điểm ảnh) và `Test-SelJob` (UI Automation `TextPattern.GetSelection` trên phần tử đang focus, đi lên tối đa 6 cấp cha; quá 3 giây thì bỏ luồng). Chữ giống lần trước (`App.LastSel`) không bật lại. **Thư viện bản dịch:** `Get-CadTmKey` (NFKC, gộp khoảng trắng), `Import/Find/Set/Save-CadTm` trong `core.ps1`; file hỏng thì cất bản `.bad-<giờ>` rồi bắt đầu trống.
+- **Đồng bộ thư viện:** `Get-CadTmFiles` (máy này ghi `translation-memory-<COMPUTERNAME>.json` trong `TmSyncDir`, đọc mọi `translation-memory-*.json` ở đó cộng `TmPath` cũ; ghép đường dẫn bằng `[IO.Path]::Combine` vì `Join-Path` của PowerShell 5.1 lỗi khi chưa có ổ `G:`), `Merge-CadTmItem` (sửa tay thắng AI, cùng loại thì `at` lớn hơn thắng), `Sync-Tm` trong app (5 giây/lần, so `Get-CadTmStamp`). Ghi vào Drive lỗi thì lưu tạm vào `TmPath`.
 - Sau khi sửa `cad-dich.lsp` phải chạy `test-lsp.mjs`. Sau khi sửa `core.ps1`, `lib/scan.mjs` hoặc từ điển phải chạy `test-app.mjs --write` rồi commit `app/test-vectors.json`.

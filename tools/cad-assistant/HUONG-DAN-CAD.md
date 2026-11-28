@@ -98,8 +98,27 @@ Bản dịch AI có thể sai. Thuật ngữ trong bảng tra mới là nguồn 
 Mỗi câu AI dịch xong được lưu vào `data\translation-memory.json`. Lần sau gặp lại đúng câu đó (bỏ qua khoảng trắng đầu cuối, chữ/số toàn khổ như `３ｍｍ` coi như `3mm`), trợ lý lấy bản đã lưu, không gọi AI. Bấm **Dịch cả câu** để dịch lại câu đó nếu muốn.
 
 - Thư viện chỉ so khớp **cả câu**. Từ đơn và cụm từ thì đã có từ điển tra ngay (mục 3 để thêm từ mới).
-- File này nằm trên máy, không được đưa lên git (có thể chứa nội dung email, tài liệu đã copy). Muốn dùng ở máy khác thì chép file sang.
+- File này nằm trên máy, không được đưa lên git (có thể chứa nội dung email, tài liệu đã copy). Muốn dùng chung giữa các máy thì đồng bộ qua Google Drive (dưới đây).
 - Muốn xóa một câu đã lưu sai: sửa bản dịch rồi bấm **Lưu bản dịch**. Muốn xóa cả thư viện: thoát trợ lý rồi xóa file.
+
+### Đồng bộ thư viện giữa các máy qua Google Drive
+
+Mỗi máy ghi một file riêng vào cùng một thư mục trên Google Drive, ví dụ `translation-memory-PC-CONGTY.json`, `translation-memory-MacBook-Pro.json`. Trợ lý đọc gộp file của mọi máy, nên hai máy không bao giờ ghi đè file của nhau. Câu máy kia vừa lưu sẽ dùng được sau khoảng 5 giây, cộng thời gian Google Drive đồng bộ.
+
+1. Cài **Google Drive for desktop** (google.com/drive/download) trên mỗi máy rồi đăng nhập cùng một tài khoản Google. Trên máy công ty, bước cài có thể cần quyền admin, khi đó nhờ bộ phận IT.
+2. Trong Google Drive, tạo thư mục `TroLyDich`.
+3. Tìm đường dẫn thư mục đó trên máy. Windows: mở File Explorer, thường là `G:\My Drive\TroLyDich` (giao diện tiếng Việt có thể là `G:\Drive của tôi\TroLyDich`).
+4. Ghi vào `config.json`, nhớ viết `\\` thay cho mỗi dấu `\`:
+
+   ```json
+   { "TmSyncDir": "G:\\My Drive\\TroLyDich" }
+   ```
+
+5. Thoát trợ lý rồi mở lại. Câu đã lưu trước đó trên máy được chép sang file trên Drive ở lần lưu câu tiếp theo.
+
+Khi cùng một câu có hai bản dịch khác nhau: bản sửa tay thắng bản AI; cùng là bản AI hoặc cùng sửa tay thì bản lưu sau thắng. Google Drive chưa chạy (chưa có ổ `G:`) thì trợ lý lưu tạm vào `data\translation-memory.json` trên máy, và lần lưu sau khi Drive chạy lại sẽ tự chép sang.
+
+Nội dung các câu đã dịch sẽ nằm trên Google Drive của tài khoản đó. Hỏi quy định của công ty trước khi bật.
 
 ## 5. Cấu hình (không bắt buộc)
 
@@ -109,7 +128,7 @@ Tạo `C:\CadDich\config.json`, chỉ ghi mục cần đổi:
 { "Model": "qwen2.5:3b", "WatchClipboard": false, "AutoAI": false, "OllamaUrl": "http://localhost:11434", "NodePath": "D:\\Tools\\node\\node.exe", "AiProvider": "ollama", "WatchSelection": true, "SelectionIgnore": ["acad"] }
 ```
 
-`WatchSelection`: dịch khi bôi chọn chữ (mặc định bật). `SelectionIgnore`: tên tiến trình bỏ qua khi bôi chọn, xem tên trong Task Manager, tab Details, bỏ đuôi `.exe` (mặc định `["acad"]`). `TmPath`: đường dẫn thư viện bản dịch.
+`WatchSelection`: dịch khi bôi chọn chữ (mặc định bật). `SelectionIgnore`: tên tiến trình bỏ qua khi bôi chọn, xem tên trong Task Manager, tab Details, bỏ đuôi `.exe` (mặc định `["acad"]`). `TmPath`: đường dẫn thư viện bản dịch trên máy. `TmSyncDir`: thư mục đồng bộ thư viện giữa các máy (mục 4, Google Drive).
 
 `NodePath` chỉ cần khi `node.exe` không nằm trong PATH (ví dụ dùng bản Node.js giải nén, không cài).
 
@@ -182,7 +201,8 @@ Chưa kiểm, cần làm trên Windows (từng bước ở `HANDOVER-WINDOWS.md`
 - tab Từ mới, hộp Thêm từ, nút Cập nhật hệ thống;
 - `Ctrl+V` bản dịch vào Notepad và vào CAD;
 - dịch khi bôi chọn ở Word, Edge, Chrome, Notepad, PDF; popup không lấy mất con trỏ;
-- thư viện bản dịch trong ứng dụng thật (phần lưu/tìm/sửa được kiểm trong `test-gia-lap.bat`);
+- thư viện bản dịch trong ứng dụng thật (phần lưu/tìm/sửa và gộp file nhiều máy được kiểm trong `test-gia-lap.bat`);
+- đồng bộ qua Google Drive for desktop thật (ổ `G:`, thời gian đồng bộ, file xung đột do Drive tạo);
 - Ollama;
 - DeepSeek: khóa, kết nối qua mạng công ty, bản dịch và thông báo lỗi (phần dựng yêu cầu và đọc trả lời được kiểm không cần mạng trong `test-gia-lap.bat`);
 - nút **Lưu để ôn tập** rồi nhập file vào hsk16.
