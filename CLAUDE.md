@@ -69,7 +69,7 @@ Bản điều chỉnh từ "Quy tắc làm việc với AI" (2026-11-27) cho ri�
 - Ngữ pháp HSK1–6 nằm ở `src/data/grammar/hsk1.ts` … `hsk6.ts`, hiển thị ở trang `/nguphap`. Nguồn tài liệu và các lỗi đã sửa ghi trong `scripts/grammar/GHI-CHU.md`.
 - Câu ví dụ có pinyin (ngữ pháp và `scripts/ex-hskN.json`) phải chạy `node --no-warnings scripts/check-pinyin.mjs` (dùng pinyin-pro, có ca đối chứng). Câu lệch có chủ đích thì thêm vào `ACCEPT` kèm lý do.
 - Bộ thủ phồn thể: dữ liệu `src/data/bothu.json` (không sửa tay), sinh từ `scripts/bothu/` (xem `docs/bo-thu-214.md`); trang `/bothu`, font chữ phồn thể dùng class `font-hanzi-tc`.
-- Trợ lý tra cứu phồn thể cho AutoCAD: `tools/cad-assistant/` (tách khỏi app và dữ liệu HSK). Sửa thuật ngữ ở `data/cad-terms-tc.json` (zhuyin để trống rồi chạy `build-dict.mjs --fill-zhuyin`), sinh từ điển bằng `node --no-warnings tools/cad-assistant/build-dict.mjs`, kiểm bằng `test-lookup.mjs`. Từ có `confidence: "check"` chưa được thẩm định.
+- Trợ lý tra cứu phồn thể cho AutoCAD: `tools/cad-assistant/` (tách khỏi app và dữ liệu HSK). Sửa thuật ngữ ở `data/cad-terms-tc.json` (zhuyin để trống rồi chạy `build-dict.mjs --fill-zhuyin`), sinh từ điển bằng `node --no-warnings tools/cad-assistant/build-dict.mjs`, kiểm bằng `test-lookup.mjs`. Từ có `confidence: "check"` chưa được thẩm định. Lệnh AutoCAD `DC` ở `cad-dich.lsp` (chỉ ASCII; hướng dẫn và giao ước với ứng dụng ở `HUONG-DAN-CAD.md`); sửa file này xong phải chạy `node tools/cad-assistant/test-lsp.mjs`.
 - Deploy: push lên `main` thì Vercel tự deploy (https://hsk16.vercel.app). `vercel.json` khóa framework Next.js — không xóa, thiếu nó production trả 404 cho mọi trang. Repo GitHub để công khai.
 - Supabase: project `hsk16` (`lndxjrtfvsmvlwzjimyh`), URL và khóa publishable ghi thẳng trong `src/lib/supabase.ts`. Biến `NEXT_PUBLIC_SUPABASE_*` trên Vercel vẫn trỏ project cũ đã bị xóa nên code không đọc nữa. Gói miễn phí tự tạm dừng khi lâu không dùng. Tên đăng nhập được đổi thành `<tên>@hsk16.local`; project mới từ chối đuôi `.local` khi đăng ký, nên tài khoản hiện được tạo bằng SQL trực tiếp vào `auth.users`.
 - Schema Supabase nằm ở `supabase/schema.sql`. Chạy app local trên máy Mac bằng `scripts/start-mac-app.sh`.
@@ -96,7 +96,7 @@ Bản điều chỉnh từ "Quy tắc làm việc với AI" (2026-11-27) cho ri�
 
 # Trạng thái (5 mục gần nhất, mục cũ hơn xem git log)
 
-- 2026-11-28: Bước 1 trợ lý CAD phồn thể: 64 thuật ngữ nhôm kính (8 cần kiểm), từ điển offline gộp với bothu.json, test tra cứu. Còn chờ: sửa từ ví dụ hỏng của bộ #71 无 trong `scripts/bothu/radicals.json`; bước 2 nối AutoLISP.
+- 2026-11-28: Trợ lý CAD phồn thể bước 1–2: 64 thuật ngữ nhôm kính (8 cần kiểm), từ điển offline, lệnh `DC` (cad-dich.lsp) xuất chữ sạch ra file UTF-8 + Clipboard. Còn chờ: thử `DC` trên AutoCAD thật; bước 3 ứng dụng trợ lý; sửa từ ví dụ hỏng của bộ #71 无 trong `scripts/bothu/radicals.json`.
 - 2026-11-27: Chuyển app sang project Supabase `hsk16` (project cũ đã bị xóa, đăng nhập hỏng); tạo tài khoản hoainam, kimngan, phuongngan. Còn chờ: nút Đăng ký trong app bị từ chối vì đuôi `.local`; thông báo lỗi đăng nhập còn tiếng Anh.
 - 2026-11-27: Thêm câu ví dụ cho toàn bộ từ HSK3 (300) và HSK4 (600); phép kiểm pinyin chấp nhận chữ đa âm theo bảng POLY.
 - 2026-11-27: Thêm trang 214 bộ thủ phồn thể (/bothu): thẻ học, đố nhanh 30 giây, ôn 1-3-7-14 ngày, mở khóa 4 giai đoạn. Còn chờ: hình SVG gợi nhớ, xuất PDF.
