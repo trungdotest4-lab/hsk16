@@ -185,14 +185,50 @@ File quét của `DQ` mặc định là `%TEMP%\cad_scan_new.txt`. Muốn đổi
 | Cập nhật từ điển | `node --no-warnings add-terms.mjs --queue … --terms … --dict …` in đúng 1 dòng JSON: `{ ok, added, updated, unchanged, skipped, rejected, warnings, dictCount, rebuilt }`. |
 | Sổ ôn tập | `data\saved-cad-words.json`: `{ "format": "hsk16-cad-words", "version": 1, "words": [{ tc, pinyin, zhuyin, vi, category, source, check, context, savedAt }] }` |
 
+## 10. Bản macOS (MacBook)
+
+Ứng dụng nhỏ trên thanh menu (biểu tượng 譯), viết bằng Swift, mã ở `mac/`. Làm giống bản Windows: bôi chọn chữ Hán hoặc Cmd+C ở ứng dụng bất kỳ là bật popup tra từ điển; dịch cả câu bằng Ollama hoặc DeepSeek; thư viện bản dịch cùng định dạng, đồng bộ chung thư mục Google Drive với máy Windows; nút **Lưu để ôn tập** ghi `data/saved-cad-words.json` như bản Windows. Không có lệnh `DC`/`DQ` (không có AutoCAD) và chưa có hộp thêm từ mới vào từ điển (thêm từ trên máy Windows rồi `git pull`).
+
+**Dựng và chạy** (cần Command Line Tools của Xcode: `xcode-select --install`):
+
+```bash
+tools/cad-assistant/mac/test.sh     # kiểm phần lõi bằng app/test-vectors.json
+tools/cad-assistant/mac/build.sh    # dựng mac/build/TroLyDich.app
+open tools/cad-assistant/mac/build/TroLyDich.app
+```
+
+Ứng dụng đọc từ điển và `config.json` trong thư mục `tools/cad-assistant` của repo đã dựng nó (đường dẫn ghi sẵn trong ứng dụng). Chuyển repo sang chỗ khác, hoặc sau khi `git pull` có mã mới, thì chạy lại `build.sh`. Repo nằm trên ổ ngoài thì phải cắm ổ trước khi mở ứng dụng.
+
+**Quyền Accessibility** (để dịch khi bôi chọn): menu 譯 → **Cấp quyền Accessibility…** → bật **TroLyDich** trong System Settings → Privacy & Security → Accessibility. Chưa cấp quyền thì Cmd+C vẫn dùng được. Dựng lại ứng dụng thì có thể phải tắt rồi bật lại quyền này. Bôi chọn chạy được ở ứng dụng có hỗ trợ Accessibility (Safari, Notes, Pages, Word, Mail; Chrome và ứng dụng Electron được yêu cầu bật hỗ trợ khi đọc). Bấm đúp chọn 1 từ cũng được.
+
+**DeepSeek trên Mac:** lưu khóa vào Keychain (ứng dụng mở từ Finder không thấy biến môi trường của Terminal). Mở Terminal, chạy lệnh dưới đây rồi dán khóa khi được hỏi (khóa không hiện trên màn hình, không lưu vào lịch sử lệnh):
+
+```bash
+security add-generic-password -a "$USER" -s TroLyDich-DeepSeek -w
+```
+
+Rồi tạo `tools/cad-assistant/config.json` trên Mac (file này không đưa lên git, mỗi máy một file):
+
+```json
+{ "AiProvider": "deepseek", "CloudAutoAI": true, "TmSyncDir": "~/Library/CloudStorage/GoogleDrive-<email>/My Drive/TroLyDich" }
+```
+
+`TmSyncDir` trên Mac là thư mục Google Drive for desktop tạo trong `~/Library/CloudStorage` (mở Finder, mục Google Drive ở thanh bên để xem tên thật). Bỏ `TmSyncDir` nếu chưa cài Google Drive. `SelectionIgnore` trên Mac ghi tên ứng dụng hoặc bundle id, ví dụ `["Terminal", "com.apple.Terminal"]`.
+
+**Mở cùng máy:** System Settings → General → Login Items → bấm **+** → chọn `TroLyDich.app`.
+
+**Khi có lỗi:** nhật ký ở `~/Library/Logs/TroLyDich.log`. Chạy kèm nhật ký chi tiết: `TROLYDICH_DEBUG=1 tools/cad-assistant/mac/build/TroLyDich.app/Contents/MacOS/TroLyDich`.
+
 ## 9. Đã kiểm và chưa kiểm
 
-Đã kiểm trên máy dev (macOS, không có AutoCAD và không chạy được PowerShell):
+Đã kiểm trên máy dev (macOS, không có AutoCAD; PowerShell 7 chạy tạm để kiểm phần lõi):
 
 - `node tools/cad-assistant/test-lsp.mjs`: các hàm thuần của lệnh `DC` và `DQ` (làm sạch chữ, lọc số đo, gom nhóm, dòng file quét).
 - `node --no-warnings tools/cad-assistant/test-lookup.mjs`: từ điển và tốc độ tra.
 - `node --no-warnings tools/cad-assistant/test-app.mjs`: mã hóa file `.ps1`/`.bat` và bộ ca `app/test-vectors.json` cho PowerShell.
 - `node --no-warnings tools/cad-assistant/test-flow.mjs`: trọn luồng DQ → tìm từ mới → hàng chờ → `add-terms.mjs` → nạp lại, trên bản sao tạm.
+- `tools/cad-assistant/mac/test.sh`: lõi bản macOS (tách cụm so với `app/test-vectors.json`, DeepSeek, thư viện và gộp nhiều máy, sổ ôn tập).
+- Bản macOS chạy thật trên MacBook: Cmd+C bật popup không lấy con trỏ, dịch bằng DeepSeek thật, lưu vào thư mục đồng bộ, gộp câu do mã PowerShell (giả làm máy Windows) ghi, câu lặp lại lấy từ thư viện. Chưa kiểm trên Mac: dịch khi bôi chọn (cần người dùng cấp quyền Accessibility), Google Drive thật.
 
 Chưa kiểm, cần làm trên Windows (từng bước ở `HANDOVER-WINDOWS.md`):
 
