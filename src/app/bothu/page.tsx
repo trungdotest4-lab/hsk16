@@ -6,6 +6,7 @@ import { loadProgress, type Progress } from "@/lib/srs";
 import { initTTS } from "@/lib/tts";
 import { RadicalCard } from "@/components/RadicalCard";
 import { RadicalQuiz } from "@/components/RadicalQuiz";
+import { CadWords } from "@/components/CadWords";
 
 const STAGE_KEY = "bothu-stage";
 
@@ -23,7 +24,7 @@ function isUnlocked(p: Progress, stage: number): boolean {
 export default function BoThu() {
   const [progress, setProgress] = useState<Progress>({});
   const [stage, setStage] = useState(1);
-  const [tab, setTab] = useState<"hoc" | "on">("hoc");
+  const [tab, setTab] = useState<"hoc" | "on" | "cad">("hoc");
   const [selected, setSelected] = useState<Radical | null>(null);
 
   useEffect(() => {
@@ -62,6 +63,7 @@ export default function BoThu() {
         </p>
       </div>
 
+      {tab !== "cad" && (
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {STAGES.map((s) => {
           const rs = stageRadicals(s);
@@ -88,7 +90,8 @@ export default function BoThu() {
           );
         })}
       </div>
-      {!isUnlocked(progress, Math.min(stage + 1, 4)) && stage < 4 && (
+      )}
+      {tab !== "cad" && !isUnlocked(progress, Math.min(stage + 1, 4)) && stage < 4 && (
         <p className="text-xs text-stone-500">
           Trả lời đúng đủ {rads.length} bộ của giai đoạn {stage} trong phần Ôn tập để mở giai đoạn {stage + 1}.
         </p>
@@ -99,6 +102,7 @@ export default function BoThu() {
           [
             ["hoc", "Học"],
             ["on", "Ôn tập"],
+            ["cad", "Từ CAD"],
           ] as const
         ).map(([k, label]) => (
           <button
@@ -145,6 +149,8 @@ export default function BoThu() {
       )}
 
       {tab === "on" && <RadicalQuiz pool={pool} progress={progress} onProgress={setProgress} />}
+
+      {tab === "cad" && <CadWords progress={progress} onProgress={setProgress} />}
     </div>
   );
 }
