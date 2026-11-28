@@ -1,6 +1,7 @@
-﻿# Trợ lý dịch CAD: chạy ngầm dưới khay hệ thống, theo dõi C:\Temp\cad_dich_input.txt (lệnh DC),
-# %TEMP%\cad_scan_new.txt (lệnh DQ) và Clipboard. Bật popup tra từ điển phồn thể (dịch cả câu bằng Ollama nếu máy có),
-# cho thêm nghĩa từ mới và nạp lại từ điển ngay, không cần tắt mở.
+﻿# Trợ lý dịch phồn thể: chạy ngầm dưới khay hệ thống suốt buổi làm việc, ở mọi ứng dụng. Bật popup khi:
+# bôi chọn chữ Hán bằng chuột, Ctrl+C chữ Hán, lệnh DC trong AutoCAD (C:\Temp\cad_dich_input.txt), lệnh DQ (%TEMP%\cad_scan_new.txt).
+# Popup tra từ điển phồn thể, dịch cả câu bằng Ollama hoặc API DeepSeek (nếu bật trong config.json) và lưu bản dịch
+# vào thư viện để lần sau gặp lại đúng câu đó thì lấy ngay. Thêm nghĩa từ mới và nạp lại từ điển không cần tắt mở.
 # Chạy bằng start-assistant.bat. Lưu file này dạng UTF-8 có BOM.
 
 $ErrorActionPreference = 'Stop'
@@ -22,7 +23,7 @@ if (-not $created) { exit 0 }
 try {
   $Dict = Import-CadDict $Cfg.DictPath $Cfg.QueuePath
 } catch {
-  [Windows.Forms.MessageBox]::Show("Không đọc được từ điển:`n$($Cfg.DictPath)`n`n$($_.Exception.Message)", 'Trợ lý dịch CAD') | Out-Null
+  [Windows.Forms.MessageBox]::Show("Không đọc được từ điển:`n$($Cfg.DictPath)`n`n$($_.Exception.Message)", 'Trợ lý dịch phồn thể') | Out-Null
   exit 1
 }
 
@@ -37,9 +38,30 @@ try {
 $App = @{
   FileStamp = $null; ScanStamp = $null; LastText = ''; LastClip = $null; OwnClip = $null; Segs = @()
   Job = $null; NodeJob = $null; Pending = (New-Object System.Collections.Generic.List[object])
-  Tick = 0; AiOffline = $false; Scan = $null; Modal = $false; Node = (Find-CadNode $Cfg)
+  Tick = 0; AiOffline = $false; Cloud = (Test-CadCloudAi $Cfg); Scan = $null; Modal = $false; Node = (Find-CadNode $Cfg)
+  Tm = $null; TmHit = $false; Win = $false; MouseDown = $null; SelJob = $null; SelRs = $null; LastSel = ''
 }
 $Categories = @('vật liệu', 'gia công', 'lắp đặt', 'ghi chú')
+
+# Thư viện bản dịch. File hỏng thì cất bản sao .bad rồi bắt đầu thư viện trống (không ghi đè mất dữ liệu cũ).
+try { $App.Tm = Import-CadTm $Cfg.TmPath }
+catch {
+  Write-Log "TM: $($_.Exception.Message)"
+  try { Copy-Item -LiteralPath $Cfg.TmPath -Destination "$($Cfg.TmPath).bad-$((Get-Date).ToString('yyyyMMddHHmmss'))" } catch { }
+  $App.Tm = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+}
+
+# Hàm Windows để biết chuột đang bấm và cửa sổ nào đang được dùng (dịch khi bôi chọn, popup không cướp con trỏ).
+# Máy chặn Add-Type (chế độ ConstrainedLanguage) thì tắt hai việc đó, phần còn lại vẫn chạy.
+try {
+  Add-Type -Namespace CadDich -Name Win -MemberDefinition @'
+[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+'@
+  $App.Win = $true
+} catch { Write-Log "Add-Type: $($_.Exception.Message)" }
 
 [Windows.Forms.Application]::EnableVisualStyles()
 $FontHan = New-Object Drawing.Font('Microsoft JhengHei UI', 20)
@@ -67,7 +89,7 @@ function New-Label([string]$Text) {
 
 # ---------- Cửa sổ ----------
 $form = New-Object Windows.Forms.Form
-$form.Text = 'Trợ lý dịch CAD'
+$form.Text = 'Trợ lý dịch phồn thể'
 $form.TopMost = $true
 $form.ShowInTaskbar = $false
 $form.FormBorderStyle = 'SizableToolWindow'
@@ -117,14 +139,14 @@ foreach ($c in @(@('Chữ', 100), @('Pinyin', 110), @('Zhuyin', 120), @('Nghĩa'
 $layout.Controls.Add($list, 0, 1)
 
 $lblAi = New-Object Windows.Forms.Label
-$lblAi.Text = 'Bản dịch cả câu (AI):'
+$lblAi.Text = $(if (Test-CadCloudAi $Cfg) { 'Bản dịch cả câu (DeepSeek, ghi chú được gửi lên Internet):' } else { 'Bản dịch cả câu (AI):' })
 $lblAi.AutoSize = $true
 $lblAi.Margin = New-Object Windows.Forms.Padding(0, 8, 0, 2)
 $layout.Controls.Add($lblAi, 0, 2)
 
 $txtAi = New-Object Windows.Forms.TextBox
 $txtAi.Multiline = $true
-$txtAi.ReadOnly = $true
+$txtAi.ReadOnly = $false   # sửa được bản dịch rồi bấm "Lưu bản dịch"
 $txtAi.ScrollBars = 'Vertical'
 $txtAi.Font = New-Object Drawing.Font('Segoe UI', 11)
 $txtAi.BackColor = [Drawing.Color]::White
@@ -139,8 +161,9 @@ $buttons.AutoSize = $true
 $buttons.Dock = 'Fill'
 $buttons.WrapContents = $true
 $layout.Controls.Add($buttons, 0, 5)
-$btnAi = New-Button $buttons 'Dịch cả câu (AI)'
+$btnAi = New-Button $buttons $(if (Test-CadCloudAi $Cfg) { 'Dịch cả câu (DeepSeek)' } else { 'Dịch cả câu (AI)' })
 $btnCopy = New-Button $buttons 'Copy bản dịch'
+$btnTm = New-Button $buttons 'Lưu bản dịch'
 $btnAdd = New-Button $buttons 'Thêm từ...'
 $btnSave = New-Button $buttons 'Lưu để ôn tập'
 $btnClose = New-Button $buttons 'Đóng'
@@ -218,13 +241,18 @@ function Set-Status([string]$Text) { $lblStatus.Text = $Text }
 function Set-ScanStatus([string]$Text) { $lblScanStatus.Text = $Text }
 function Set-AllStatus([string]$Text) { $lblStatus.Text = $Text; $lblScanStatus.Text = $Text }
 
-function Show-Popup {
+# Passive: bật do Ctrl+C hoặc bôi chọn ở ứng dụng khác. Popup hiện lên trên cùng nhưng trả con trỏ
+# về cửa sổ đang làm việc, để người dùng gõ / bôi chọn tiếp mà không phải bấm lại.
+function Show-Popup([bool]$Passive) {
+  $prev = [IntPtr]::Zero
+  if ($Passive -and $App.Win) { $prev = [CadDich.Win]::GetForegroundWindow() }
   if (-not $form.Visible) {
     $scr = [Windows.Forms.Screen]::FromPoint([Windows.Forms.Cursor]::Position).WorkingArea
     $form.Location = New-Object Drawing.Point(($scr.Right - $form.Width - 12), ($scr.Bottom - $form.Height - 12))
     $form.Show()
   }
-  $form.Activate()
+  if ($prev -ne [IntPtr]::Zero) { [void][CadDich.Win]::SetForegroundWindow($prev) }
+  else { $form.Activate() }
 }
 
 # ---------- Bảng tra của 1 ghi chú ----------
@@ -277,25 +305,125 @@ function Update-NoteView([string]$Text) {
   Set-Status "Tra từ điển: $found cụm có nghĩa, $($sw.ElapsedMilliseconds) ms.$mode"
 }
 
-function Show-Note([string]$Text) {
+function Show-Note([string]$Text, [bool]$Passive) {
+  if ($Text -eq $App.LastText -and $form.Visible) {
+    if (-not $Passive) { $tabs.SelectedTab = $tabNote; $form.Activate() }
+    return
+  }
   $tabs.SelectedTab = $tabNote
-  if ($Text -eq $App.LastText -and $form.Visible) { $form.Activate(); return }
   $App.LastText = $Text
   Update-NoteView $Text
+  # Câu đã có trong thư viện: lấy bản dịch đã lưu, không gọi AI
+  $hit = Find-CadTm $App.Tm $Text
+  $App.TmHit = [bool]$hit
+  if ($hit) {
+    $txtAi.Text = [string]$hit.vi
+    Set-AiBox $true
+    $how = if ($hit.edited) { 'bản đã sửa tay' } else { "AI $($hit.model)" }
+    Set-Status "$($lblStatus.Text)  Bản dịch lấy từ thư viện ($how, lưu $(([string]$hit.at).Replace('T', ' '))), không gọi AI."
+    Show-Popup $Passive
+    return
+  }
   $txtAi.Text = ''
-  Show-Popup
+  Set-AiBox (-not $App.AiOffline)
+  Show-Popup $Passive
   if ($miAi.Checked -and -not $App.AiOffline) { Start-AiTranslate }
 }
 
-# ---------- Dịch cả câu bằng Ollama (chạy nền, không làm đơ popup) ----------
+# Ghi 1 câu vào thư viện. Bản AI không tự ghi đè bản người dùng đã sửa tay.
+function Save-TmEntry([string]$Text, [string]$Vi, [string]$Model, [bool]$Edited) {
+  $old = Find-CadTm $App.Tm $Text
+  if (-not $Edited -and $old -and $old.edited) { return 'Thư viện vẫn giữ bản đã sửa tay (bấm Lưu bản dịch để thay).' }
+  if (-not (Set-CadTm $App.Tm $Text $Vi $Model $Edited)) { return '' }
+  try { Save-CadTm $Cfg.TmPath $App.Tm; return "Đã lưu vào thư viện ($($App.Tm.Count) câu)." }
+  catch { Write-Log "TM: $($_.Exception.Message)"; return "Không ghi được thư viện: $($_.Exception.Message)" }
+}
+
+# ---------- Dịch khi bôi chọn chữ ----------
+# Mỗi nhịp đồng hồ xem nút chuột trái: nhả ra sau khi kéo (lệch từ 8 điểm ảnh) là có thể vừa bôi chọn.
+# Hỏi chữ đang chọn qua UI Automation ở luồng nền (không đụng Clipboard, không gửi phím Ctrl+C).
+# Chạy được ở ứng dụng có hỗ trợ (Word, Notepad, Edge, Chrome...). Ứng dụng không hỗ trợ thì dùng Ctrl+C.
+$SelScript = {
+  try {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $el = [Windows.Automation.AutomationElement]::FocusedElement
+    $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
+    for ($i = 0; $el -and $i -lt 6; $i++) {
+      $pat = $null
+      if ($el.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$pat)) {
+        $sb = New-Object Text.StringBuilder
+        foreach ($r in $pat.GetSelection()) { [void]$sb.Append($r.GetText(4001)) }
+        return $sb.ToString()
+      }
+      $el = $walker.GetParent($el)
+    }
+  } catch { }
+  return ''
+}
+
+function Test-Selection {
+  $down = ([CadDich.Win]::GetAsyncKeyState(1) -band 0x8000) -ne 0
+  $pos = [Windows.Forms.Cursor]::Position
+  if ($down) { if (-not $App.MouseDown) { $App.MouseDown = $pos }; return }
+  if (-not $App.MouseDown) { return }
+  $start = $App.MouseDown
+  $App.MouseDown = $null
+  if ([Math]::Abs($pos.X - $start.X) + [Math]::Abs($pos.Y - $start.Y) -lt 8) { return }   # bấm chuột, không kéo
+  if ($App.SelJob -or [Windows.Forms.Form]::ActiveForm) { return }
+  $procId = [uint32]0
+  [void][CadDich.Win]::GetWindowThreadProcessId([CadDich.Win]::GetForegroundWindow(), [ref]$procId)
+  if (-not $procId -or $procId -eq $PID) { return }
+  $name = ''
+  try { $name = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { }
+  if (@($Cfg.SelectionIgnore) -contains $name) { return }
+  if (-not $App.SelRs) {
+    $App.SelRs = [RunspaceFactory]::CreateRunspace()
+    $App.SelRs.Open()
+  }
+  $ps = [PowerShell]::Create()
+  $ps.Runspace = $App.SelRs
+  [void]$ps.AddScript($SelScript.ToString())
+  $App.SelJob = @{ PS = $ps; Handle = $ps.BeginInvoke(); Started = Get-Date }
+}
+
+function Test-SelJob {
+  $job = $App.SelJob
+  if (-not $job) { return }
+  if (-not $job.Handle.IsCompleted) {
+    # Ứng dụng kia treo: bỏ luồng này, lần sau tạo luồng mới
+    if (((Get-Date) - $job.Started).TotalSeconds -gt 3) {
+      $App.SelJob = $null
+      try { [void]$job.PS.BeginStop($null, $null) } catch { }
+      $App.SelRs = $null
+    }
+    return
+  }
+  $App.SelJob = $null
+  $text = ''
+  try { $text = [string]($job.PS.EndInvoke($job.Handle) | Select-Object -First 1) } catch { }
+  $job.PS.Dispose()
+  $text = $text.Trim()
+  if (-not $text -or $text.Length -gt 4000 -or $text -eq $App.LastSel) { return }
+  $App.LastSel = $text
+  if (Test-CadHasHan $text) { Show-Note $text $true }
+}
+
+# ---------- Dịch cả câu bằng Ollama trên máy hoặc API DeepSeek (chạy nền, không làm đơ popup) ----------
+# DeepSeek: thân yêu cầu dựng sẵn ở luồng chính (New-CadDeepSeekBody), luồng nền chỉ gửi và trả lại chuỗi JSON thô.
 $AiScript = {
-  param($Url, $Model, $Prompt)
-  function Invoke-Http($Method, $Uri, $Body, $TimeoutMs) {
+  param($Provider, $Url, $Model, $Prompt, $Key, $CloudBody)
+  function Invoke-Http($Method, $Uri, $Body, $TimeoutMs, $Key) {
     $req = [Net.HttpWebRequest]::Create($Uri)
     $req.Method = $Method
     $req.Timeout = $TimeoutMs
     $req.ReadWriteTimeout = $TimeoutMs
-    $req.Proxy = $null
+    if ($Key) {
+      $req.Headers.Add('Authorization', "Bearer $Key")
+      $req.Proxy = [Net.WebRequest]::GetSystemWebProxy()   # mạng công ty có thể đi qua proxy
+      $req.Proxy.Credentials = [Net.CredentialCache]::DefaultCredentials
+    } else {
+      $req.Proxy = $null   # Ollama trên máy
+    }
     if ($Body) {
       $bytes = [Text.Encoding]::UTF8.GetBytes($Body)
       $req.ContentType = 'application/json; charset=utf-8'
@@ -306,6 +434,34 @@ $AiScript = {
     $text = $rd.ReadToEnd()
     $rd.Close(); $resp.Close()
     return $text
+  }
+  if ($Provider -eq 'deepseek') {
+    if (-not $Key) { return @{ Ok = $false; Kind = 'nokey' } }
+    # Windows PowerShell 5.1 có thể mặc định chưa bật TLS 1.2
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    try {
+      # Dò lúc mở: chỉ hỏi danh sách model để kiểm khóa và mạng, không gửi ghi chú nào
+      if (-not $Prompt) { [void](Invoke-Http 'GET' "$Url/models" $null 8000 $Key); return @{ Ok = $true; Kind = 'probe'; Model = $Model } }
+      return @{ Ok = $true; Kind = 'raw'; Model = $Model; Raw = (Invoke-Http 'POST' "$Url/chat/completions" $CloudBody 60000 $Key) }
+    } catch {
+      $e = $_.Exception
+      while ($e -and -not ($e -is [Net.WebException])) { $e = $e.InnerException }
+      $status = 0
+      $detail = $_.Exception.Message
+      if ($e) {
+        $detail = $e.Message
+        if ($e.Response) {
+          $status = [int]$e.Response.StatusCode
+          try {
+            $rd = New-Object IO.StreamReader($e.Response.GetResponseStream(), [Text.Encoding]::UTF8)
+            $msg = ($rd.ReadToEnd() | ConvertFrom-Json).error.message
+            $rd.Close()
+            if ($msg) { $detail = [string]$msg }
+          } catch { }
+        }
+      }
+      return @{ Ok = $false; Kind = 'http'; Status = $status; Error = $detail }
+    }
   }
   try { $tags = (Invoke-Http 'GET' "$Url/api/tags" $null 1500 | ConvertFrom-Json).models }
   catch { return @{ Ok = $false; Kind = 'offline' } }
@@ -330,7 +486,12 @@ function Stop-AiJob {
 function Start-AiJob([string]$Prompt, [bool]$Probe) {
   Stop-AiJob
   $ps = [PowerShell]::Create()
-  [void]$ps.AddScript($AiScript.ToString()).AddArgument($Cfg.OllamaUrl).AddArgument($Cfg.Model).AddArgument($Prompt)
+  if ($App.Cloud) {
+    $body = if ($Prompt) { New-CadDeepSeekBody $Cfg $Prompt } else { '' }
+    [void]$ps.AddScript($AiScript.ToString()).AddArgument('deepseek').AddArgument(([string]$Cfg.DeepSeekUrl).TrimEnd('/')).AddArgument($Cfg.DeepSeekModel).AddArgument($Prompt).AddArgument((Get-CadAiKey $Cfg)).AddArgument($body)
+  } else {
+    [void]$ps.AddScript($AiScript.ToString()).AddArgument('ollama').AddArgument($Cfg.OllamaUrl).AddArgument($Cfg.Model).AddArgument($Prompt).AddArgument('').AddArgument('')
+  }
   $App.Job = @{ PS = $ps; Handle = $ps.BeginInvoke(); Started = Get-Date; Text = $App.LastText; Probe = $Probe }
 }
 
@@ -338,15 +499,32 @@ function Start-AiTranslate {
   if (-not $App.LastText) { return }
   Start-AiJob (Get-CadPrompt $App.LastText $App.Segs) $false
   $txtAi.Text = ''
-  Set-Status "$($lblStatus.Text)  Đang dịch cả câu bằng AI..."
+  $who = if ($App.Cloud) { 'DeepSeek (qua Internet)' } else { 'AI' }
+  Set-Status "$($lblStatus.Text)  Đang dịch cả câu bằng $who..."
 }
 
-# Máy không có Ollama: thu gọn ô bản dịch AI, chỉ ghi "Chế độ từ điển Offline"
+function Get-AiFailText($Res) {
+  switch ($Res.Kind) {
+    'offline' { if ($App.Cloud) { return "Không kết nối được DeepSeek ($($Res.Error)). Chế độ từ điển Offline." } else { return 'Chế độ từ điển Offline.' } }
+    'nomodel' { return "Chế độ từ điển Offline (Ollama chưa có model $($Cfg.Model): ollama pull $($Cfg.Model))." }
+    'nokey' { return 'Chưa có API key DeepSeek (đặt biến môi trường DEEPSEEK_API_KEY, xem HUONG-DAN-CAD.md mục 4). Chế độ từ điển Offline.' }
+    'badkey' { return 'API key DeepSeek sai hoặc đã bị thu hồi. Chế độ từ điển Offline.' }
+    'nobalance' { return 'Tài khoản DeepSeek hết tiền, nạp thêm ở platform.deepseek.com. Vẫn tra từ điển bình thường.' }
+    'busy' { return 'DeepSeek đang quá tải hoặc gửi quá nhanh, thử lại sau ít phút.' }
+    default { return "AI lỗi: $($Res.Error)" }
+  }
+}
+
+# Máy không có AI (hoặc chưa có khóa DeepSeek): thu gọn ô bản dịch AI, chỉ ghi "Chế độ từ điển Offline"
 function Set-AiOffline([bool]$Off) {
   $App.AiOffline = $Off
-  $lblAi.Visible = -not $Off
-  $txtAi.Visible = -not $Off
-  $layout.RowStyles[3].Height = $(if ($Off) { 0 } else { 110 })
+  Set-AiBox ((-not $Off) -or $App.TmHit)   # câu lấy từ thư viện thì vẫn hiện bản dịch
+}
+
+function Set-AiBox([bool]$Show) {
+  $lblAi.Visible = $Show
+  $txtAi.Visible = $Show
+  $layout.RowStyles[3].Height = $(if ($Show) { 110 } else { 0 })
 }
 
 function Test-AiJob {
@@ -361,22 +539,30 @@ function Test-AiJob {
   $job.PS.Dispose()
   if (-not $res) { $res = @{ Ok = $false; Kind = 'error'; Error = 'không có kết quả' } }
   $res = $res.PSObject.BaseObject   # bỏ lớp bọc PSObject của kết quả luồng nền
-  if ($res.Kind -eq 'offline' -or $res.Kind -eq 'nomodel') { Set-AiOffline $true }
+  if ($res.Kind -eq 'http') { $res.Kind = Get-CadAiErrorKind $res.Status }
+  if ($res.Kind -eq 'raw') {
+    try {
+      $reply = ConvertFrom-CadDeepSeekReply $res.Raw
+      $res = @{ Ok = $true; Model = $(if ($reply.Model) { $reply.Model } else { $res.Model }); Text = $reply.Text; Tokens = $reply.Tokens }
+    } catch { $res = @{ Ok = $false; Kind = 'error'; Error = "đọc trả lời DeepSeek: $($_.Exception.Message)" } }
+  }
+  if (@('offline', 'nomodel', 'nokey', 'badkey') -contains $res.Kind) { Set-AiOffline $true }
   elseif ($res.Ok) { Set-AiOffline $false }
+  if ($res.Kind -and $res.Kind -ne 'probe' -and $res.Error) { Write-Log "AI ($($res.Kind)): $($res.Error)" }
   if ($job.Probe) {
-    if ($App.AiOffline -and -not $lblStatus.Text) { Set-Status 'Chế độ từ điển Offline.' }
+    if ($App.AiOffline -and -not $lblStatus.Text) { Set-Status (Get-AiFailText $res) }
     return
   }
+  # Lưu vào thư viện cả khi popup đã chuyển sang câu khác (đã tốn token thì giữ lại)
+  $tmNote = if ($res.Ok) { Save-TmEntry $job.Text $res.Text $res.Model $false } else { '' }
   if ($job.Text -ne $App.LastText) { return }   # popup đã chuyển sang ghi chú khác
   if ($res.Ok) {
     $txtAi.Text = $res.Text
-    Set-Status "Đã dịch bằng AI ($($res.Model)). Bản dịch AI cần đối chiếu với bảng thuật ngữ."
+    $App.TmHit = $false
+    $used = if ($res.Tokens) { ", $($res.Tokens) token" } else { '' }
+    Set-Status "Đã dịch bằng AI ($($res.Model)$used). $tmNote Bản dịch AI cần đối chiếu với bảng thuật ngữ."
   } else {
-    switch ($res.Kind) {
-      'offline' { Set-Status 'Chế độ từ điển Offline.' }
-      'nomodel' { Set-Status "Chế độ từ điển Offline (Ollama chưa có model $($Cfg.Model): ollama pull $($Cfg.Model))." }
-      default { Set-Status "AI lỗi: $($res.Error)"; Write-Log "AI: $($res.Error)" }
-    }
+    Set-Status (Get-AiFailText $res)
   }
 }
 
@@ -620,6 +806,25 @@ $btnCopy.add_Click({
     if (-not $text) { Set-Status 'Chưa có gì để copy.'; return }
     if (Set-OwnClipboard $text) { Set-Status 'Đã copy bản dịch, dán vào CAD bằng Ctrl+V.' } else { Set-Status 'Không copy được, thử lại.' }
   })
+# Lưu (hoặc sửa) bản dịch của câu đang xem vào thư viện. Máy không có AI: bấm lần đầu để mở ô gõ bản dịch.
+$btnTm.add_Click({
+    if (-not $App.LastText) { Set-Status 'Chưa có câu nào để lưu bản dịch.'; return }
+    if (-not $txtAi.Visible) {
+      Set-AiBox $true
+      [void]$txtAi.Focus()
+      Set-Status 'Gõ bản dịch vào ô trên rồi bấm Lưu bản dịch lần nữa.'
+      return
+    }
+    $vi = $txtAi.Text.Trim()
+    if (-not $vi) { [void]$txtAi.Focus(); Set-Status 'Gõ bản dịch vào ô trên rồi bấm Lưu bản dịch.'; return }
+    $old = Find-CadTm $App.Tm $App.LastText
+    if ($old -and [string]$old.vi -ceq $vi) { Set-Status 'Bản dịch này đã có trong thư viện.'; return }
+    # Bản AI vừa dịch, chưa sửa chữ nào: lưu như bản AI; có sửa thì đánh dấu là bản sửa tay
+    $edited = -not ($old -and -not $old.edited -and [string]$old.vi -ceq $vi)
+    $msg = Save-TmEntry $App.LastText $vi 'sửa tay' $edited
+    $App.TmHit = $true
+    Set-Status $msg
+  })
 $btnSave.add_Click({
     $items = @($list.SelectedItems | Where-Object { $_.Tag } | ForEach-Object { $_.Tag })
     if (-not $items.Count) { Set-Status 'Chọn một hoặc vài dòng có nghĩa trong bảng rồi bấm Lưu để ôn tập.'; return }
@@ -729,15 +934,25 @@ $miScan = New-Object Windows.Forms.ToolStripMenuItem('Từ mới từ bản vẽ
 $miClip = New-Object Windows.Forms.ToolStripMenuItem('Theo dõi Clipboard')
 $miClip.CheckOnClick = $true
 $miClip.Checked = [bool]$Cfg.WatchClipboard
-$miAi = New-Object Windows.Forms.ToolStripMenuItem('Tự dịch cả câu bằng AI (Ollama)')
+$miSel = New-Object Windows.Forms.ToolStripMenuItem('Dịch khi bôi chọn chữ (kéo chuột)')
+$miSel.CheckOnClick = $true
+$miSel.Checked = [bool]$Cfg.WatchSelection -and $App.Win
+$miSel.Enabled = $App.Win
+if ($App.Cloud) {
+  # Gửi ra Internet: mặc định chỉ gửi khi bấm nút, không tự gửi mỗi ghi chú (kể cả chữ copy vào Clipboard)
+  $miAi = New-Object Windows.Forms.ToolStripMenuItem('Tự gửi mỗi ghi chú lên DeepSeek để dịch')
+  $miAi.Checked = [bool]$Cfg.CloudAutoAI
+} else {
+  $miAi = New-Object Windows.Forms.ToolStripMenuItem('Tự dịch cả câu bằng AI (Ollama)')
+  $miAi.Checked = [bool]$Cfg.AutoAI
+}
 $miAi.CheckOnClick = $true
-$miAi.Checked = [bool]$Cfg.AutoAI
 $miExit = New-Object Windows.Forms.ToolStripMenuItem('Thoát')
-[void]$menu.Items.AddRange(@($miShow, $miScan, $miClip, $miAi, (New-Object Windows.Forms.ToolStripSeparator), $miExit))
+[void]$menu.Items.AddRange(@($miShow, $miScan, $miClip, $miSel, $miAi, (New-Object Windows.Forms.ToolStripSeparator), $miExit))
 
 $tray = New-Object Windows.Forms.NotifyIcon
 $tray.Icon = New-TrayIcon
-$tray.Text = 'Trợ lý dịch CAD'
+$tray.Text = 'Trợ lý dịch phồn thể'
 $tray.ContextMenuStrip = $menu
 $tray.Visible = $true
 $tray.add_DoubleClick({ Show-Popup })
@@ -788,10 +1003,12 @@ $timer.add_Tick({
           # Bỏ qua khi người dùng đang thao tác trong cửa sổ trợ lý (ví dụ copy 1 ô của bảng từ mới)
           if ($clip -ne $App.OwnClip -and $clip.Length -le 4000 -and -not [Windows.Forms.Form]::ActiveForm) {
             $text = ConvertFrom-CadEscapes $clip
-            if ($text -and (Test-CadHasHan $text)) { Show-Note $text }
+            if ($text -and (Test-CadHasHan $text)) { $App.LastSel = $text.Trim(); Show-Note $text $true }
           }
         }
       }
+      if ($miSel.Checked -and $App.Win) { Test-Selection }
+      Test-SelJob
       Test-AiJob
       Test-NodeJob
     } catch { Write-Log "Tick: $($_.Exception.Message)" }
@@ -809,6 +1026,7 @@ try {
 } finally {
   $timer.Stop()
   Stop-AiJob
+  if ($App.SelRs) { try { $App.SelRs.Dispose() } catch { } }
   if ($App.Pending.Count) { try { [void](Add-CadQueue $Cfg.QueuePath $App.Pending.ToArray()) } catch { } }
   $tray.Visible = $false
   $tray.Dispose()

@@ -1,6 +1,8 @@
-# Trợ lý dịch ghi chú CAD (phồn thể → tiếng Việt)
+# Trợ lý dịch phồn thể → tiếng Việt (dùng cả ngoài AutoCAD)
 
-Gồm các phần chạy trên Windows, không cần Internet:
+Trợ lý chạy dưới khay hệ thống suốt buổi làm việc, ở mọi ứng dụng (AutoCAD, Word, Excel, Outlook, trình duyệt, LINE...). Bôi chọn hoặc `Ctrl+C` một đoạn có chữ Hán là popup bật lên dịch. Câu đã dịch được lưu vào thư viện, gặp lại đúng câu đó thì lấy ngay, không dịch lại.
+
+Gồm các phần chạy trên Windows, không cần Internet (trừ khi bật DeepSeek, mục 4):
 
 - **Lệnh `DC` trong AutoCAD** (`cad-dich.lsp`): lấy chữ TEXT/MTEXT, bỏ mã định dạng, ghi vào `C:\Temp\cad_dich_input.txt` và copy vào Clipboard.
 - **Lệnh `DQ` trong AutoCAD** (cùng file): quét chữ Hán trong vùng chọn hoặc cả bản vẽ, bỏ số đo và ký hiệu, gom chuỗi giống nhau và đếm số lần, ghi vào `%TEMP%\cad_scan_new.txt`.
@@ -20,10 +22,15 @@ Gồm các phần chạy trên Windows, không cần Internet:
 ## 2. Cách dùng
 
 - Trong AutoCAD gõ `DC`, chọn chữ, Enter. Có thể chọn chữ trước rồi gõ `DC`. Nếu trợ lý chưa chạy, lệnh `DC` tự mở nó.
-- Trợ lý cũng bật popup khi anh copy (`Ctrl+C`) một đoạn có chữ Hán ở bất kỳ đâu. Muốn tắt: bấm chuột phải vào biểu tượng 譯 dưới khay, bỏ dấu ở **Theo dõi Clipboard**.
+- **Ngoài AutoCAD**, ở ứng dụng bất kỳ:
+  - **Bôi chọn** (kéo chuột qua) một đoạn có chữ Hán là popup bật lên, không cần copy. Cách này đọc chữ đang chọn qua UI Automation của Windows, không đụng Clipboard. Chạy được ở ứng dụng có hỗ trợ (thường là Word, Notepad, Edge, Chrome). Ứng dụng không hỗ trợ (ví dụ một số trình xem PDF, phần mềm cũ) thì bôi chọn rồi `Ctrl+C`. Bôi chọn trong AutoCAD bị bỏ qua vì đã có lệnh `DC` (mục `SelectionIgnore`, mục 5). Muốn tắt: chuột phải biểu tượng 譯 dưới khay, bỏ dấu **Dịch khi bôi chọn chữ**.
+  - **`Ctrl+C`** một đoạn có chữ Hán. Muốn tắt: bỏ dấu **Theo dõi Clipboard**.
+  - Popup bật lên ở góc phải dưới nhưng không lấy mất con trỏ: anh gõ hay bôi chọn tiếp ở cửa sổ đang làm việc được ngay.
 - Trên popup:
   - Dòng chữ xanh đậm là thuật ngữ CAD. Dòng có "(cần kiểm)" là từ chưa được thẩm định. Dòng xám là chữ chưa có trong từ điển.
-  - **Dịch cả câu (AI)**: gửi cả ghi chú cho Ollama trên máy, kèm bảng thuật ngữ vừa tra để AI dùng đúng từ.
+  - **Dịch cả câu (AI)**: gửi cả ghi chú cho Ollama trên máy (hoặc DeepSeek nếu đã bật, xem mục 4), kèm bảng thuật ngữ vừa tra để AI dùng đúng từ.
+  - Câu đã có trong **thư viện bản dịch**: ô bản dịch hiện ngay bản đã lưu, dòng trạng thái ghi "Bản dịch lấy từ thư viện", không gọi AI (không tốn tiền, chạy cả khi không có mạng).
+  - **Lưu bản dịch**: sửa bản dịch trong ô (ô này gõ được) rồi bấm để lưu vào thư viện. Bản sửa tay được giữ, AI không tự ghi đè. Máy không có AI: bấm lần đầu để mở ô, gõ bản dịch, bấm lần nữa để lưu.
   - **Copy bản dịch**: copy bản dịch AI. Chưa có bản dịch AI thì copy bảng tra từ, mỗi cụm một dòng. Sau đó `Ctrl+V` vào MTEXT trong CAD.
   - **Lưu để ôn tập**: chọn một hoặc vài dòng trong bảng (giữ `Ctrl` để chọn nhiều) rồi bấm. Từ được lưu vào `C:\CadDich\data\saved-cad-words.json`, từ đã lưu rồi thì bỏ qua. Mở trang **Từ CAD** trên hsk16 để nhập file này và ôn flashcard, nghe phát âm.
   - `Esc` hoặc **Đóng** để ẩn popup. Bấm đúp biểu tượng 譯 để mở lại.
@@ -42,23 +49,67 @@ Thêm nhanh từ màn hình dịch (`DC`): bấm vào dòng xám "(chưa có tro
 
 Từ pinyin sai (thiếu âm tiết, âm tiết lạ) không được ghi vào `cad-terms-tc.json`. Từ đó ở lại hàng chờ kèm lý do, vẫn tra được. Sửa bằng cách thêm lại đúng chữ đó.
 
-## 4. Dịch cả câu bằng Ollama (không bắt buộc)
+## 4. Dịch cả câu bằng AI (không bắt buộc)
 
-Không có Ollama thì popup vẫn tra từ điển ngay. Ô bản dịch AI được thu gọn, dòng trạng thái chỉ ghi "Chế độ từ điển Offline". Muốn có bản dịch cả câu:
+Không có AI thì popup vẫn tra từ điển ngay. Ô bản dịch AI được thu gọn, dòng trạng thái chỉ ghi "Chế độ từ điển Offline". Có hai cách để có bản dịch cả câu.
+
+### Cách A: Ollama trên máy (offline)
 
 1. Cài Ollama cho Windows, rồi chạy `ollama pull qwen2.5` trong cửa sổ lệnh. Đây là bước duy nhất cần Internet, sau đó chạy hoàn toàn offline.
 2. Trợ lý tự tìm model có tên bắt đầu bằng `qwen2.5` (ví dụ `qwen2.5:7b`). Trên máy chỉ có CPU, mỗi câu có thể mất 10–30 giây. Popup không bị đơ trong lúc chờ.
 3. Không muốn tự dịch mỗi lần popup bật: bỏ dấu ở **Tự dịch cả câu bằng AI** trong menu khay. Khi đó chỉ dịch khi bấm nút.
 
+### Cách B: API DeepSeek (qua Internet, trả tiền theo token)
+
+**Dữ liệu gửi đi:** mỗi lần dịch, trợ lý gửi lên máy chủ DeepSeek chữ của ghi chú đang dịch và bảng thuật ngữ đã tra cho ghi chú đó. Không gửi file bản vẽ, file quét `DQ` hay từ điển. Hỏi quy định của công ty trước khi bật cách này.
+
+1. Tạo API key ở platform.deepseek.com (mục API Keys) và nạp tiền vào tài khoản.
+2. Đặt khóa vào biến môi trường của người dùng Windows (không cần quyền admin). Mở cửa sổ lệnh `cmd` và chạy:
+
+   ```bat
+   setx DEEPSEEK_API_KEY "sk-...khóa của anh..."
+   ```
+
+   Không ghi khóa vào file trong repo, không gửi khóa qua chat. Có thể ghi `"DeepSeekApiKey"` trong `config.json` (file này không được commit), nhưng biến môi trường an toàn hơn.
+3. Bật DeepSeek trong `config.json` (cùng thư mục với `start-assistant.bat`):
+
+   ```json
+   { "AiProvider": "deepseek" }
+   ```
+
+4. Thoát trợ lý (chuột phải biểu tượng 譯 → **Thoát**) rồi mở lại `start-assistant.bat`, để trợ lý đọc được biến môi trường mới.
+5. Popup có nút **Dịch cả câu (DeepSeek)**. Mặc định chỉ gửi khi bấm nút. Muốn tự gửi mỗi ghi chú thì đánh dấu **Tự gửi mỗi ghi chú lên DeepSeek để dịch** trong menu khay, hoặc ghi `"CloudAutoAI": true` vào `config.json`. Nếu đang bật **Theo dõi Clipboard**, mọi chữ Hán anh copy cũng sẽ được gửi đi.
+
+Các mục khác trong `config.json`: `DeepSeekModel` (mặc định `deepseek-flash`, rẻ và nhanh; `deepseek-v4-pro` tốt hơn nhưng đắt hơn), `DeepSeekUrl` (mặc định `https://api.deepseek.com`). Trợ lý tắt chế độ suy nghĩ của model cho nhanh và rẻ. Dòng trạng thái ghi số token đã dùng cho mỗi câu.
+
+Dòng trạng thái khi lỗi:
+
+| Thông báo | Cách xử lý |
+| --- | --- |
+| Chưa có API key DeepSeek | Làm lại bước 2, rồi thoát và mở lại trợ lý. |
+| API key DeepSeek sai hoặc đã bị thu hồi | Tạo khóa mới, chạy lại `setx`. |
+| Tài khoản DeepSeek hết tiền | Nạp thêm tiền ở platform.deepseek.com. |
+| Không kết nối được DeepSeek | Mạng công ty chặn `api.deepseek.com`, hoặc proxy cần đăng nhập. Hỏi bộ phận IT. |
+
 Bản dịch AI có thể sai. Thuật ngữ trong bảng tra mới là nguồn chính.
+
+### Thư viện bản dịch
+
+Mỗi câu AI dịch xong được lưu vào `data\translation-memory.json`. Lần sau gặp lại đúng câu đó (bỏ qua khoảng trắng đầu cuối, chữ/số toàn khổ như `３ｍｍ` coi như `3mm`), trợ lý lấy bản đã lưu, không gọi AI. Bấm **Dịch cả câu** để dịch lại câu đó nếu muốn.
+
+- Thư viện chỉ so khớp **cả câu**. Từ đơn và cụm từ thì đã có từ điển tra ngay (mục 3 để thêm từ mới).
+- File này nằm trên máy, không được đưa lên git (có thể chứa nội dung email, tài liệu đã copy). Muốn dùng ở máy khác thì chép file sang.
+- Muốn xóa một câu đã lưu sai: sửa bản dịch rồi bấm **Lưu bản dịch**. Muốn xóa cả thư viện: thoát trợ lý rồi xóa file.
 
 ## 5. Cấu hình (không bắt buộc)
 
 Tạo `C:\CadDich\config.json`, chỉ ghi mục cần đổi:
 
 ```json
-{ "Model": "qwen2.5:3b", "WatchClipboard": false, "AutoAI": false, "OllamaUrl": "http://localhost:11434", "NodePath": "D:\\Tools\\node\\node.exe" }
+{ "Model": "qwen2.5:3b", "WatchClipboard": false, "AutoAI": false, "OllamaUrl": "http://localhost:11434", "NodePath": "D:\\Tools\\node\\node.exe", "AiProvider": "ollama", "WatchSelection": true, "SelectionIgnore": ["acad"] }
 ```
+
+`WatchSelection`: dịch khi bôi chọn chữ (mặc định bật). `SelectionIgnore`: tên tiến trình bỏ qua khi bôi chọn, xem tên trong Task Manager, tab Details, bỏ đuôi `.exe` (mặc định `["acad"]`). `TmPath`: đường dẫn thư viện bản dịch.
 
 `NodePath` chỉ cần khi `node.exe` không nằm trong PATH (ví dụ dùng bản Node.js giải nén, không cài).
 
@@ -130,5 +181,8 @@ Chưa kiểm, cần làm trên Windows (từng bước ở `HANDOVER-WINDOWS.md`
 - lệnh `DC` và `DQ` trong AutoCAD (thử cả `LISPSYS` bằng 1 và bằng 0; `DQ` với block, MULTILEADER);
 - tab Từ mới, hộp Thêm từ, nút Cập nhật hệ thống;
 - `Ctrl+V` bản dịch vào Notepad và vào CAD;
+- dịch khi bôi chọn ở Word, Edge, Chrome, Notepad, PDF; popup không lấy mất con trỏ;
+- thư viện bản dịch trong ứng dụng thật (phần lưu/tìm/sửa được kiểm trong `test-gia-lap.bat`);
 - Ollama;
+- DeepSeek: khóa, kết nối qua mạng công ty, bản dịch và thông báo lỗi (phần dựng yêu cầu và đọc trả lời được kiểm không cần mạng trong `test-gia-lap.bat`);
 - nút **Lưu để ôn tập** rồi nhập file vào hsk16.

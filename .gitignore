@@ -48,3 +48,5 @@ next-env.d.ts
 /tools/cad-assistant/data/cad-terms-queue.json
 /tools/cad-assistant/data/*.tmp
 /tools/cad-assistant/config.json
+/tools/cad-assistant/data/translation-memory.json
+/tools/cad-assistant/data/translation-memory.json.bad-*

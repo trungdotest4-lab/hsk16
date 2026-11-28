@@ -16,11 +16,20 @@ function Get-CadConfig([string]$Root) {
     QueuePath      = Join-Path $Root 'data\cad-terms-queue.json'
     IgnorePath     = Join-Path $Root 'data\scan-ignore.txt'
     SavedPath      = Join-Path $Root 'data\saved-cad-words.json'
+    TmPath         = Join-Path $Root 'data\translation-memory.json'   # thư viện bản dịch cả câu, không đưa lên git
+    WatchSelection = $true      # bôi chọn chữ bằng chuột (kéo) ở ứng dụng bất kỳ là dịch, không cần Ctrl+C
+    SelectionIgnore = @('acad') # tên tiến trình bỏ qua khi bôi chọn (AutoCAD đã có lệnh DC)
     NodePath       = ''   # để trống: tự tìm node.exe
     OllamaUrl      = 'http://localhost:11434'
     Model          = 'qwen2.5'
     WatchClipboard = $true
     AutoAI         = $true
+    # 'deepseek': dịch cả câu qua API DeepSeek. Ghi chú đang dịch (và bảng thuật ngữ đã tra) được gửi lên Internet.
+    AiProvider     = 'ollama'
+    DeepSeekUrl    = 'https://api.deepseek.com'
+    DeepSeekModel  = 'deepseek-flash'
+    DeepSeekApiKey = ''       # nên đặt biến môi trường DEEPSEEK_API_KEY thay vì ghi khóa vào file
+    CloudAutoAI    = $false   # tự gửi mỗi ghi chú lên DeepSeek; mặc định tắt, chỉ gửi khi bấm nút
   }
   $file = Join-Path $Root 'config.json'
   if (Test-Path -LiteralPath $file) {
@@ -153,16 +162,107 @@ function Get-CadPrompt([string]$Text, $Segs) {
   }
   $glossary = if ($terms.Count) { $terms -join "`n" } else { '(không có)' }
   return @"
-Bạn là kỹ sư dịch bản vẽ thi công nhôm kính, mặt dựng, khung inox ở Đài Loan.
-Dịch ghi chú bản vẽ dưới đây từ tiếng Trung phồn thể sang tiếng Việt kỹ thuật, ngắn gọn.
-Giữ nguyên số, đơn vị, ký hiệu và mã vật liệu. Chỉ trả lời bản dịch, không giải thích.
+Bạn là phiên dịch tiếng Trung phồn thể (Đài Loan) sang tiếng Việt, làm việc trong ngành thi công nhôm kính, mặt dựng, khung inox.
+Dịch đoạn chữ dưới đây sang tiếng Việt tự nhiên, ngắn gọn. Đoạn chữ có thể là ghi chú bản vẽ, email, tài liệu hay tin nhắn;
+nếu là ghi chú kỹ thuật thì dùng văn phong kỹ thuật. Giữ nguyên số, đơn vị, ký hiệu và mã vật liệu. Chỉ trả lời bản dịch, không giải thích.
 
 Thuật ngữ phải dùng đúng:
 $glossary
 
-Ghi chú:
+Đoạn cần dịch:
 $Text
 "@
+}
+
+# ---------- Thư viện bản dịch cả câu ----------
+# Câu đã dịch (bằng AI, hoặc người dùng sửa tay) được lưu lại; gặp lại đúng câu đó thì lấy ngay, không gọi AI.
+# Khóa so khớp: chuẩn hóa NFKC (chữ/số toàn khổ thành nửa khổ), gộp khoảng trắng, bỏ đầu cuối.
+function Get-CadTmKey([string]$Text) {
+  if (-not $Text) { return '' }
+  return (($Text.Normalize([Text.NormalizationForm]::FormKC) -replace '\s+', ' ').Trim())
+}
+
+function Import-CadTm([string]$Path) {
+  $map = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+  if ($Path -and (Test-Path -LiteralPath $Path)) {
+    $obj = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8).TrimStart([char]0xFEFF) | ConvertFrom-Json
+    foreach ($it in @($obj.items)) {
+      if (-not $it -or -not $it.src -or -not $it.vi) { continue }
+      $key = Get-CadTmKey ([string]$it.src)
+      if ($key) { $map[$key] = $it }
+    }
+  }
+  return ,$map
+}
+
+function Find-CadTm($Tm, [string]$Text) {
+  $key = Get-CadTmKey $Text
+  if ($key -and $Tm.ContainsKey($key)) { return $Tm[$key] }
+  return $null
+}
+
+# Thêm hoặc thay bản dịch của 1 câu. Edited = người dùng sửa tay (được ưu tiên giữ, AI không tự ghi đè).
+function Set-CadTm($Tm, [string]$Text, [string]$Vi, [string]$Model, [bool]$Edited) {
+  $key = Get-CadTmKey $Text
+  $vi = ([string]$Vi).Trim()
+  if (-not $key -or -not $vi -or $key.Length -gt 4000) { return $null }
+  $item = [pscustomobject]@{
+    src = $key; vi = $vi; model = [string]$Model; edited = $Edited
+    at = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss')
+  }
+  $Tm[$key] = $item
+  return $item
+}
+
+function Save-CadTm([string]$Path, $Tm) {
+  $items = @($Tm.Values | Sort-Object { [string]$_.at })
+  Write-CadJson $Path ([ordered]@{ format = 'hsk16-translation-memory'; version = 1; items = $items })
+}
+
+# ---------- Dịch cả câu qua API DeepSeek (định dạng OpenAI) ----------
+# Phần gọi mạng nằm trong luồng nền của cad-dich-app.ps1; các hàm dưới đây không gọi mạng để kiểm được.
+function Test-CadCloudAi($Cfg) { return ([string]$Cfg.AiProvider).Trim().ToLowerInvariant() -eq 'deepseek' }
+
+# Khóa đầu tiên không trống trong danh sách
+function Select-CadAiKey([string[]]$Candidates) {
+  foreach ($k in $Candidates) { if ($k -and $k.Trim()) { return $k.Trim() } }
+  return ''
+}
+
+# Ưu tiên biến môi trường DEEPSEEK_API_KEY (của tiến trình, rồi của người dùng), sau đó mới tới config.json
+function Get-CadAiKey($Cfg) {
+  return Select-CadAiKey @($env:DEEPSEEK_API_KEY, [Environment]::GetEnvironmentVariable('DEEPSEEK_API_KEY', 'User'), [string]$Cfg.DeepSeekApiKey)
+}
+
+# Thân yêu cầu POST /chat/completions. Tắt chế độ suy nghĩ (mặc định của API là bật) cho nhanh và rẻ.
+function New-CadDeepSeekBody($Cfg, [string]$Prompt) {
+  $body = [ordered]@{
+    model       = [string]$Cfg.DeepSeekModel
+    messages    = @(@{ role = 'user'; content = $Prompt })
+    thinking    = @{ type = 'disabled' }
+    temperature = 0.2
+    max_tokens  = 1024
+    stream      = $false
+  }
+  return ($body | ConvertTo-Json -Compress -Depth 5)
+}
+
+# Trả lời của API: choices[0].message.content, số token ở usage.total_tokens
+function ConvertFrom-CadDeepSeekReply([string]$Json) {
+  $o = $Json | ConvertFrom-Json
+  $text = if ($o.choices) { [string]$o.choices[0].message.content } else { '' }
+  if (-not $text.Trim()) { throw 'DeepSeek trả lời rỗng' }
+  $tokens = if ($o.usage) { [int]$o.usage.total_tokens } else { 0 }
+  return [pscustomobject]@{ Text = $text.Trim(); Tokens = $tokens; Model = [string]$o.model }
+}
+
+# Mã HTTP lỗi theo tài liệu DeepSeek; 0 = không tới được máy chủ (mất mạng, tường lửa, hết thời gian chờ)
+function Get-CadAiErrorKind([int]$Status) {
+  if ($Status -eq 0) { return 'offline' }
+  if ($Status -eq 401) { return 'badkey' }
+  if ($Status -eq 402) { return 'nobalance' }
+  if ($Status -eq 429 -or $Status -eq 503) { return 'busy' }
+  return 'error'
 }
 
 # Lưu các cụm đã chọn vào file ôn tập, bỏ qua cụm đã có (so theo chữ phồn thể).

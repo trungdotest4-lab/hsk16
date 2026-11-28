@@ -107,6 +107,33 @@ Hỏi người dùng trước khi push (quy tắc 5 trong `CLAUDE.md`). Commit `
 
 Nếu `git pull` báo xung đột ở 2 file này: sửa xung đột trong `cad-terms-tc.json` (giữ dòng của cả hai bên), rồi chạy `node --no-warnings tools/cad-assistant/build-dict.mjs` để sinh lại `dict-tc-offline.json`. Không sửa tay file từ điển sinh ra.
 
+### Bước 7 (tùy chọn): dịch cả câu bằng DeepSeek
+
+Bản này thêm cách dịch cả câu qua API DeepSeek. **Mặc định vẫn tắt**, trợ lý vẫn offline như trước.
+
+- Chỉ bật khi người dùng tự yêu cầu và xác nhận công ty cho phép gửi chữ ghi chú lên Internet. Dữ liệu gửi đi gồm chữ của ghi chú đang dịch và bảng thuật ngữ đã tra, không gửi file bản vẽ hay file quét `DQ`.
+- Người dùng tự gõ API key: `setx DEEPSEEK_API_KEY "sk-..."` trong `cmd`. **Không hỏi, không đọc, không in, không commit khóa.** Không chạy lệnh nào in giá trị biến này ra màn hình.
+- Ghi `{ "AiProvider": "deepseek" }` vào `config.json` (cạnh `start-assistant.bat`; file này đã nằm trong `.gitignore`). Thoát trợ lý rồi mở lại.
+- Kiểm: popup có nút "Dịch cả câu (DeepSeek)". Bấm nút thì ô bản dịch có chữ, dòng trạng thái ghi model và số token. Nếu báo "Không kết nối được DeepSeek": thử `curl -I https://api.deepseek.com` để xem mạng công ty có chặn không.
+- Các bước người dùng làm và bảng thông báo lỗi ở `HUONG-DAN-CAD.md` mục 4, cách B.
+
+### Bước 8: dịch ở mọi ứng dụng và thư viện bản dịch
+
+Trợ lý không chỉ dùng trong AutoCAD nữa.
+
+- **Bôi chọn chữ** ở ứng dụng bất kỳ là dịch. Trợ lý xem nút chuột trái mỗi 0,2 giây, nhả chuột sau khi kéo thì hỏi chữ đang chọn qua UI Automation ở luồng nền. Không gửi phím, không đụng Clipboard. AutoCAD (`acad`) bị bỏ qua.
+- **Popup không lấy mất con trỏ** khi bật do bôi chọn hoặc `Ctrl+C`: hiện lên rồi trả con trỏ về cửa sổ trước đó. Lệnh `DC` vẫn đưa popup lên trước như cũ.
+- **Thư viện bản dịch** `data\translation-memory.json`: câu AI đã dịch được lưu, gặp lại thì lấy ngay. Nút mới **Lưu bản dịch** lưu bản sửa tay. File này trong `.gitignore`, không commit.
+- Cần `Add-Type` (biên dịch vài hàm `user32.dll`). Nếu máy công ty chặn (PowerShell ở chế độ ConstrainedLanguage) thì log có dòng `Add-Type: ...`: mục **Dịch khi bôi chọn chữ** bị mờ, popup quay về lấy con trỏ như cũ, phần còn lại vẫn chạy.
+
+Kiểm trên máy thật, ghi lại kết quả từng ứng dụng để báo về:
+
+1. `test-gia-lap.bat`: phần 7c (thư viện bản dịch) phải đạt.
+2. Mở Notepad, gõ hoặc dán `鋁板厚度3mm，氟碳烤漆`, kéo chuột bôi chọn: popup phải bật mà con trỏ vẫn ở Notepad (gõ tiếp được ngay).
+3. Lặp lại ở Word, Edge, Chrome, Outlook, trình xem PDF đang dùng. Ứng dụng nào không bật popup khi bôi chọn thì thử `Ctrl+C`.
+4. Kéo chọn đối tượng trong AutoCAD: không được bật popup.
+5. Có DeepSeek: dịch một câu, đóng popup, bôi chọn lại đúng câu đó: dòng trạng thái phải ghi "Bản dịch lấy từ thư viện" và không tốn token.
+
 ## 4. Khi có lỗi: cần báo lại cho máy Mac
 
 - Toàn bộ cửa sổ đen của `test-gia-lap.bat` (dòng `TRƯỢT`).
@@ -114,6 +141,7 @@ Nếu `git pull` báo xung đột ở 2 file này: sửa xung đột trong `cad-
 - `%TEMP%\cad-dich-app.log`: có dòng `add-terms: {...}` cho mỗi lần cập nhật từ điển.
 - Dòng lệnh AutoCAD sau khi gõ `DQ` và nội dung `%TEMP%\cad_scan_new.txt` (mở bằng Notepad).
 - Nếu trợ lý báo "Máy chưa có Node.js": kết quả `where node` và nội dung `config.json`.
+- Lỗi DeepSeek: dòng `AI (...)` trong `%TEMP%\cad-dich-app.log` (không có khóa trong log) và dòng trạng thái trên popup. Gửi `config.json` thì xóa dòng `DeepSeekApiKey` trước.
 
 ## 5. Ghi chú kỹ thuật cho người sửa tiếp
 
@@ -126,4 +154,6 @@ Nếu `git pull` báo xung đột ở 2 file này: sửa xung đột trong `cad-
   - Có `"confidence": "user"` và `"added"`. Pinyin lấy tự động thì có thêm `"autoPinyin": true` và `note`, và hiện "(cần kiểm)".
   - Từ trùng thuật ngữ chuẩn bị bỏ qua. Từ người dùng thêm trước đó thì được sửa tại chỗ.
 - **Từ điển phồn thể nền** trong `data/sources/` mà yêu cầu nhắc tới: hiện chưa có thư mục này. Từ điển chỉ gồm 64 thuật ngữ CAD và dữ liệu bộ thủ của `/bothu`.
+- **DeepSeek:** `core.ps1` dựng thân yêu cầu (`New-CadDeepSeekBody`: `deepseek-flash`, `thinking: {type: "disabled"}`), đọc trả lời (`ConvertFrom-CadDeepSeekReply`: `choices[0].message.content`, `usage.total_tokens`) và phân loại mã lỗi (`Get-CadAiErrorKind`: 401 khóa sai, 402 hết tiền, 429/503 quá tải, 0 mất mạng). Luồng nền trong `cad-dich-app.ps1` chỉ gửi HTTP, bật TLS 1.2, dùng proxy hệ thống, gửi khóa ở header `Authorization: Bearer`. Khóa lấy theo thứ tự: `$env:DEEPSEEK_API_KEY`, biến môi trường người dùng, `config.json`.
+- **Bôi chọn:** `Test-Selection` (nhịp 200 ms, `GetAsyncKeyState`, kéo từ 8 điểm ảnh) và `Test-SelJob` (UI Automation `TextPattern.GetSelection` trên phần tử đang focus, đi lên tối đa 6 cấp cha; quá 3 giây thì bỏ luồng). Chữ giống lần trước (`App.LastSel`) không bật lại. **Thư viện bản dịch:** `Get-CadTmKey` (NFKC, gộp khoảng trắng), `Import/Find/Set/Save-CadTm` trong `core.ps1`; file hỏng thì cất bản `.bad-<giờ>` rồi bắt đầu trống.
 - Sau khi sửa `cad-dich.lsp` phải chạy `test-lsp.mjs`. Sau khi sửa `core.ps1`, `lib/scan.mjs` hoặc từ điển phải chạy `test-app.mjs --write` rồi commit `app/test-vectors.json`.

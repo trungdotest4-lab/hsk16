@@ -96,6 +96,42 @@ Check (((Get-CadScanRuns $d2 $ov.note) -join ' | ') -ceq $ov.runsAfter) "cụm c
 $n2 = Add-CadOverlay $d2 @([pscustomobject]@{ tc = $V.hitWord; vi = 'x'; pinyin = ''; zhuyin = ''; category = 'ghi chú' })
 Check ($n2 -eq 0 -and $d2.Map[$V.hitWord][0].vi -ne 'x') "không ghi đè thuật ngữ chuẩn $($V.hitWord)"
 
+# 7b. DeepSeek: dựng yêu cầu, đọc trả lời, phân loại lỗi (không gọi mạng)
+$dsCfg = [pscustomobject]@{ AiProvider = ' DeepSeek '; DeepSeekModel = 'deepseek-flash'; DeepSeekApiKey = '' }
+Check ((Test-CadCloudAi $dsCfg) -and -not (Test-CadCloudAi ([pscustomobject]@{ AiProvider = 'ollama' }))) 'AiProvider "deepseek" bật DeepSeek, "ollama" thì không'
+Check ((Select-CadAiKey @('', '  ', ' sk-b ', 'sk-c')) -ceq 'sk-b' -and (Select-CadAiKey @('', $null)) -ceq '') 'chọn API key: lấy khóa đầu tiên không trống, không có thì rỗng'
+$prompt = Get-CadPrompt $V.overlay.note @()
+$bodyJson = New-CadDeepSeekBody $dsCfg $prompt
+$body = $bodyJson | ConvertFrom-Json
+Check ($bodyJson.Contains('"messages":[{') -and $body.messages[0].role -eq 'user' -and $body.messages[0].content -ceq $prompt) "yêu cầu DeepSeek: messages là mảng, giữ nguyên chữ phồn thể ($($V.overlay.note))"
+Check ($body.model -eq 'deepseek-flash' -and $body.thinking.type -eq 'disabled' -and $body.stream -eq $false) 'yêu cầu DeepSeek: đúng model, tắt chế độ suy nghĩ, không stream'
+$reply = ConvertFrom-CadDeepSeekReply '{"model":"deepseek-flash","choices":[{"index":0,"message":{"role":"assistant","content":"  Cao độ đáy tường +536.5 \n"}}],"usage":{"total_tokens":57}}'
+Check ($reply.Text -ceq 'Cao độ đáy tường +536.5' -and $reply.Tokens -eq 57) "đọc trả lời DeepSeek: '$($reply.Text)', $($reply.Tokens) token"
+$emptyFails = $false
+try { [void](ConvertFrom-CadDeepSeekReply '{"choices":[{"message":{"content":""}}]}') } catch { $emptyFails = $true }
+Check $emptyFails 'đối chứng: trả lời rỗng bị coi là lỗi, không hiện ô trống'
+$kinds = (@(0, 401, 402, 429, 503, 500) | ForEach-Object { Get-CadAiErrorKind $_ }) -join ','
+Check ($kinds -eq 'offline,badkey,nobalance,busy,busy,error') "phân loại lỗi HTTP: $kinds"
+
+# 7c. Thư viện bản dịch (ghi vào thư mục tạm, không đụng thư viện thật)
+$tmPath = Join-Path $env:TEMP "cad-dich-tm-$PID\translation-memory.json"
+$tm = Import-CadTm $tmPath
+Check ($tm.Count -eq 0) 'thư viện chưa có file: bắt đầu trống'
+$src = $V.segment[0].input   # 鋁板厚度3mm，氟碳烤漆
+[void](Set-CadTm $tm $src 'Tấm nhôm dày 3mm, sơn fluorocarbon (ca kiểm thử)' 'deepseek-flash' $false)
+Save-CadTm $tmPath $tm
+$tm2 = Import-CadTm $tmPath
+$hit = Find-CadTm $tm2 "  $src`r`n"
+Check ($hit -and $hit.vi -ceq 'Tấm nhôm dày 3mm, sơn fluorocarbon (ca kiểm thử)' -and $hit.model -eq 'deepseek-flash') 'lưu rồi nạp lại: tìm được câu (bỏ khoảng trắng, xuống dòng ở đầu cuối)'
+Check ([bool](Find-CadTm $tm2 $V.segment[1].input)) "chữ/số toàn khổ ($($V.segment[1].input)) khớp cùng câu"
+Check (-not (Find-CadTm $tm2 $V.segment[2].input)) 'đối chứng: câu khác không lấy nhầm bản dịch'
+[void](Set-CadTm $tm2 $src 'Bản sửa tay (ca kiểm thử)' 'sửa tay' $true)
+Save-CadTm $tmPath $tm2
+$tm3 = Import-CadTm $tmPath
+Check ($tm3.Count -eq 1 -and (Find-CadTm $tm3 $src).edited -and (Find-CadTm $tm3 $src).vi -ceq 'Bản sửa tay (ca kiểm thử)') 'sửa bản dịch: thay tại chỗ, không thêm dòng trùng, đánh dấu sửa tay'
+Check (-not (Set-CadTm $tm3 $src '   ' 'x' $false) -and (Find-CadTm $tm3 $src).vi -ceq 'Bản sửa tay (ca kiểm thử)') 'đối chứng: bản dịch rỗng không ghi đè'
+Remove-Item -LiteralPath (Split-Path -Parent $tmPath) -Recurse -Force
+
 # 8. Hàng chờ + add-terms.mjs chạy thật (trên bản sao tạm của file dữ liệu)
 $node = Find-CadNode $Cfg
 if (-not $node) {
