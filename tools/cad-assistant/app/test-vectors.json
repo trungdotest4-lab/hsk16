@@ -1,0 +1,80 @@
+{
+  "note": "Sinh tự động bởi test-app.mjs từ lib/lookup.mjs. Không sửa tay.",
+  "dictCount": 923,
+  "hitWord": "鋁板",
+  "decode": [
+    {
+      "label": "\\U+XXXX (LISP cũ)",
+      "input": "\\U+92C1\\U+677F厚度",
+      "expect": "鋁板厚度"
+    },
+    {
+      "label": "\\M+2XXXX (Big5)",
+      "input": "\\M+2BE54\\M+2AA4F",
+      "expect": "鋁板"
+    },
+    {
+      "label": "Big5 許 = B35C",
+      "input": "\\M+2B35C",
+      "expect": "許"
+    },
+    {
+      "label": "%%c %%d %%p",
+      "input": "%%c50 %%d %%p0.5",
+      "expect": "Ø50 ° ±0.5"
+    },
+    {
+      "label": "BOM và khoảng trắng",
+      "input": "﻿  鋁板 \r\n",
+      "expect": "鋁板"
+    },
+    {
+      "label": "chữ thường giữ nguyên",
+      "input": "C:\\Temp",
+      "expect": "C:\\Temp"
+    }
+  ],
+  "segment": [
+    {
+      "input": "鋁板厚度3mm，氟碳烤漆",
+      "expect": "鋁板=Tấm nhôm, nhôm tấm | 厚度=Độ dày | [3mm,] | 氟碳烤漆=Sơn fluorocarbon (PVDF) sấy nhiệt"
+    },
+    {
+      "input": "鋁板厚度３ｍｍ，氟碳烤漆",
+      "expect": "鋁板=Tấm nhôm, nhôm tấm | 厚度=Độ dày | [3mm,] | 氟碳烤漆=Sơn fluorocarbon (PVDF) sấy nhiệt"
+    },
+    {
+      "input": "不鏽鋼髮絲紋，滿焊後研磨拋光",
+      "expect": "不鏽鋼=Thép không gỉ (inox) | 髮絲紋=Vân xước hairline (HL) | [,] | 滿焊=Hàn kín (hàn liên tục suốt đường hàn) | [後] | 研磨=Mài | 拋光=Đánh bóng"
+    },
+    {
+      "input": "帷幕牆直料與橫料間距1200，依現場丈量為準",
+      "expect": "帷幕牆=Vách kính mặt dựng (curtain wall) | 直料=Thanh đứng (mullion) | [與] | 橫料=Thanh ngang (transom) | 間距=Khoảng cách, bước (giữa các chi tiết) | [1200,] | [依] | 現場=Hiện trường, công trường | 丈量=Đo đạc (đo thực tế) | 為準=Lấy làm chuẩn (trong mẫu câu 以…為準)"
+    },
+    {
+      "input": "結構膠及耐候膠打膠前須清潔",
+      "expect": "結構膠=Keo kết cấu (silicone kết cấu) | [及] | 耐候膠=Keo chống thời tiết (keo trám khe ngoài trời) | 打膠=Bơm keo, bắn keo | [前] | [須] | [清] | [潔]"
+    },
+    {
+      "input": "電腦",
+      "expect": "[電] | [腦]"
+    }
+  ],
+  "samples": [
+    {
+      "label": "ghi chú tấm nhôm",
+      "text": "鋁板厚度3mm，氟碳烤漆",
+      "expect": "鋁板 = Tấm nhôm, nhôm tấm; 厚度 = Độ dày; 氟碳烤漆 = Sơn fluorocarbon (PVDF) sấy nhiệt"
+    },
+    {
+      "label": "ghi chú inox nhiều dòng",
+      "text": "不鏽鋼髮絲紋\r\n滿焊後研磨拋光",
+      "expect": "不鏽鋼 = Thép không gỉ (inox); 髮絲紋 = Vân xước hairline (HL); 滿焊 = Hàn kín (hàn liên tục suốt đường hàn); 研磨 = Mài; 拋光 = Đánh bóng"
+    },
+    {
+      "label": "ghi chú dạng \\U+XXXX (AutoLISP cũ)",
+      "text": "\\U+5E37\\U+5E55\\U+7246直料間距1200",
+      "expect": "帷幕牆 = Vách kính mặt dựng (curtain wall); 直料 = Thanh đứng (mullion); 間距 = Khoảng cách, bước (giữa các chi tiết)"
+    }
+  ]
+}

@@ -10,7 +10,7 @@
 (or *cd-dir*   (setq *cd-dir*   "C:\\Temp"))
 (or *cd-input* (setq *cd-input* "C:\\Temp\\cad_dich_input.txt"))
 (or *cd-pid*   (setq *cd-pid*   "C:\\Temp\\cad_dich_app.pid"))   ; ung dung tro ly ghi PID vao day
-(or *cd-app*   (setq *cd-app*   "C:\\CadDich\\cad-dich-app.exe")) ; duong dan ung dung tro ly
+(or *cd-app*   (setq *cd-app*   "C:\\CadDich\\start-assistant.bat")) ; duong dan ung dung tro ly (.bat hoac .exe)
 
 ;; ---------- Lam sach chuoi (ham thuan, khong goi AutoCAD) ----------
 
@@ -143,7 +143,11 @@
 
 (defun cd:start-app ()
   (if (findfile *cd-app*)
-    (progn (startapp *cd-app* (strcat "\"" *cd-input* "\"")) T)
+    (progn
+      (if (wcmatch (strcase *cd-app*) "*.BAT,*.CMD")
+        (startapp "cmd.exe" (strcat "/c \"" *cd-app* "\""))   ; .bat phai chay qua cmd
+        (startapp *cd-app* (strcat "\"" *cd-input* "\"")))
+      T)
     (progn (princ (strcat "\nChua thay ung dung tro ly: " *cd-app*
                           "\n(Dat bien *cd-app* dung duong dan, xem HUONG-DAN-CAD.md)"))
            nil)))
