@@ -43,3 +43,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Trợ lý CAD trên máy Windows: hàng chờ từ mới và cấu hình riêng từng máy
+/tools/cad-assistant/data/cad-terms-queue.json
+/tools/cad-assistant/data/*.tmp
+/tools/cad-assistant/config.json

@@ -1,4 +1,5 @@
-﻿# Lõi trợ lý dịch CAD: nạp từ điển, giải mã chuỗi từ AutoCAD, tách cụm từ, lưu từ để ôn.
+﻿# Lõi trợ lý dịch CAD: nạp từ điển, giải mã chuỗi từ AutoCAD, tách cụm từ, lưu từ để ôn,
+# tìm từ mới trong file quét bản vẽ (lệnh DQ), thêm từ mới vào từ điển (hàng chờ + add-terms.mjs).
 # Không dùng WinForms để chạy kiểm được bằng test-gia-lap.ps1. Lưu file này dạng UTF-8 có BOM
 # (Windows PowerShell 5.1 đọc file không BOM theo bảng mã ANSI, làm hỏng chữ tiếng Việt).
 
@@ -9,8 +10,13 @@ function Get-CadConfig([string]$Root) {
   $cfg = [ordered]@{
     InputPath      = 'C:\Temp\cad_dich_input.txt'
     PidPath        = 'C:\Temp\cad_dich_app.pid'
+    ScanPath       = Join-Path $env:TEMP 'cad_scan_new.txt'   # lệnh DQ ghi vào %TEMP% (getenv "TEMP" trong AutoCAD)
     DictPath       = Join-Path $Root 'data\dict-tc-offline.json'
+    TermsPath      = Join-Path $Root 'data\cad-terms-tc.json'
+    QueuePath      = Join-Path $Root 'data\cad-terms-queue.json'
+    IgnorePath     = Join-Path $Root 'data\scan-ignore.txt'
     SavedPath      = Join-Path $Root 'data\saved-cad-words.json'
+    NodePath       = ''   # để trống: tự tìm node.exe
     OllamaUrl      = 'http://localhost:11434'
     Model          = 'qwen2.5'
     WatchClipboard = $true
@@ -24,7 +30,8 @@ function Get-CadConfig([string]$Root) {
   [pscustomobject]$cfg
 }
 
-function Import-CadDict([string]$Path) {
+# Nạp từ điển. QueuePath (không bắt buộc): từ trong hàng chờ chưa build được vẫn được nạp đè lên.
+function Import-CadDict([string]$Path, [string]$QueuePath) {
   $obj = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8).TrimStart([char]0xFEFF) | ConvertFrom-Json
   $map = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
   $max = 1
@@ -32,7 +39,12 @@ function Import-CadDict([string]$Path) {
     $map[$p.Name] = @($p.Value)
     if ($p.Name.Length -gt $max) { $max = $p.Name.Length }
   }
-  [pscustomobject]@{ Map = $map; MaxLen = $max; Count = $map.Count }
+  $result = [pscustomobject]@{ Map = $map; MaxLen = $max; Count = $map.Count }
+  if ($QueuePath) {
+    $queued = Read-CadQueue $QueuePath
+    [void](Add-CadOverlay $result $queued)
+  }
+  return $result
 }
 
 # Chữ Hán (tương đương \p{Script=Han} cho các khối hay gặp; nửa surrogate coi là chữ Hán mở rộng)
@@ -46,6 +58,20 @@ function Test-CadHanChar([char]$c) {
 function Test-CadHasHan([string]$Text) {
   foreach ($c in $Text.ToCharArray()) { if (Test-CadHanChar $c) { return $true } }
   return $false
+}
+
+function Test-CadAllHan([string]$Text) {
+  if (-not $Text) { return $false }
+  foreach ($c in $Text.ToCharArray()) { if (-not (Test-CadHanChar $c)) { return $false } }
+  return $true
+}
+
+# Bỏ khoảng trắng và mọi ký tự không phải chữ Hán (dùng khi người dùng bôi đen cả "高程+536")
+function Get-CadHanText([string]$Text) {
+  if (-not $Text) { return '' }
+  $sb = New-Object System.Text.StringBuilder
+  foreach ($c in $Text.Normalize([Text.NormalizationForm]::FormKC).ToCharArray()) { if (Test-CadHanChar $c) { [void]$sb.Append($c) } }
+  return $sb.ToString()
 }
 
 # Giải các dạng mà cad-dich.lsp để lại khi AutoLISP chạy chế độ cũ: \U+XXXX, \M+NXXXX (Big5...), %%c %%d %%p
@@ -170,20 +196,233 @@ function Save-CadWords([string]$Path, $Items, [string]$Context) {
     $added++
   }
   $data = [ordered]@{ format = 'hsk16-cad-words'; version = 1; words = $words.ToArray() }
-  $json = ConvertTo-Json -InputObject $data -Depth 5
+  Write-CadJson $Path $data
+  [pscustomobject]@{ Added = $added; Skipped = $skipped; Total = $words.Count }
+}
+
+# Ghi JSON UTF-8 không BOM qua file tạm (bên đọc không bao giờ gặp file ghi dở)
+function Write-CadJson([string]$Path, $Data) {
+  $json = ConvertTo-Json -InputObject $Data -Depth 6
   $dir = Split-Path -Parent $Path
   if ($dir -and -not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir) }
   $tmp = "$Path.tmp"
   [IO.File]::WriteAllText($tmp, $json, (New-Object Text.UTF8Encoding $false))
   Move-Item -LiteralPath $tmp -Destination $Path -Force
-  [pscustomobject]@{ Added = $added; Skipped = $skipped; Total = $words.Count }
 }
 
-# Đọc file đầu vào (cho phép AutoCAD đang ghi dở: mở chia sẻ đọc/ghi)
-function Read-CadInput([string]$Path) {
+# Đọc file AutoCAD ghi ra (cho phép AutoCAD đang ghi dở: mở chia sẻ đọc/ghi). Tự bỏ BOM UTF-8.
+function Read-CadText([string]$Path) {
   $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
   try {
     $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8, $true)
-    return (ConvertFrom-CadEscapes $sr.ReadToEnd())
+    return $sr.ReadToEnd()
   } finally { $fs.Dispose() }
+}
+
+function Read-CadInput([string]$Path) { return (ConvertFrom-CadEscapes (Read-CadText $Path)) }
+
+# ---------- Từ mới từ bản vẽ (lệnh DQ) ----------
+# Giống lib/scan.mjs (bản gốc đã kiểm); test-gia-lap.ps1 so kết quả với app/test-vectors.json.
+
+# File quét: dòng "#CADSCAN<TAB>1<TAB>tên bản vẽ<TAB>số đối tượng", rồi các dòng "số lần<TAB>chuỗi chữ Hán"
+function Read-CadScan([string]$Path) {
+  return (ConvertFrom-CadScan (Read-CadText $Path))
+}
+
+function ConvertFrom-CadScan([string]$Content) {
+  $lines = New-Object System.Collections.Generic.List[object]
+  $info = [pscustomobject]@{ Drawing = ''; Objects = 0; Lines = $null }
+  foreach ($ln in ($Content.TrimStart([char]0xFEFF) -split "\r?\n")) {
+    if ($ln.StartsWith("#CADSCAN`t")) {
+      $f = $ln.Split("`t")
+      if ($f.Count -gt 2) { $info.Drawing = $f[2] }
+      if ($f.Count -gt 3) { $n = $f[3] -as [int]; if ($n) { $info.Objects = $n } }
+      continue
+    }
+    $m = [regex]::Match($ln, '^(\d+)\t(.*)$')
+    if (-not $m.Success) { continue }
+    $text = ConvertFrom-CadEscapes $m.Groups[2].Value
+    if (Test-CadHasHan $text) { $lines.Add([pscustomobject]@{ Times = [int]$m.Groups[1].Value; Text = $text }) }
+  }
+  $info.Lines = $lines.ToArray()
+  return $info
+}
+
+# Đoạn chữ Hán chưa được từ điển phủ trong 1 chuỗi. Được phủ = khớp mục dài từ 2 chữ, hoặc 1 thuật ngữ CAD.
+# Chữ đơn chỉ khớp bộ thủ (高 trong 牆底部高程) vẫn tính là chưa phủ. Chữ chưa phủ liền nhau gộp thành 1 cụm.
+function Get-CadScanRuns($Dict, [string]$Text) {
+  $segs = Split-CadText $Dict $Text
+  $runs = New-Object System.Collections.Generic.List[string]
+  $cur = ''
+  foreach ($seg in $segs) {
+    $han = Test-CadHanChar ([string]$seg.Text)[0]
+    $covered = $false
+    if ($han -and $seg.Hits) {
+      if ($seg.Text.Length -ge 2) { $covered = $true }
+      else { foreach ($h in $seg.Hits) { if ($h.src -eq 'cad') { $covered = $true } } }
+    }
+    if ($han -and -not $covered) { $cur += $seg.Text; continue }
+    if ($cur) { $runs.Add($cur); $cur = '' }
+  }
+  if ($cur) { $runs.Add($cur) }
+  return , $runs.ToArray()
+}
+
+# Gom cụm chưa có nghĩa của cả bản vẽ: @{ Text; Times; Context }, nhiều lần trước, cùng số lần thì cụm dài trước
+function Get-CadScanCandidates($Dict, $Lines, $Ignore) {
+  $map = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+  $found = New-Object System.Collections.Generic.List[object]
+  foreach ($ln in $Lines) {
+    $runs = Get-CadScanRuns $Dict $ln.Text
+    foreach ($r in $runs) {
+      if ($Ignore -and $Ignore.Contains($r)) { continue }
+      $c = $null
+      if ($map.TryGetValue($r, [ref]$c)) { $c.Times += [int]$ln.Times; continue }
+      $ctx = [string]$ln.Text
+      if ($ctx.Length -gt 40) { $ctx = $ctx.Substring(0, 40) }
+      $c = [pscustomobject]@{ Text = $r; Times = [int]$ln.Times; Context = $ctx }
+      $map[$r] = $c
+      $found.Add($c)
+    }
+  }
+  $found.Sort([Comparison[object]] {
+      param($x, $y)
+      if ($x.Times -ne $y.Times) { return $y.Times.CompareTo($x.Times) }
+      if ($x.Text.Length -ne $y.Text.Length) { return $y.Text.Length.CompareTo($x.Text.Length) }
+      return [string]::CompareOrdinal($x.Text, $y.Text)
+    })
+  return , $found.ToArray()
+}
+
+# Danh sách cụm người dùng bấm "Bỏ qua" (mỗi dòng 1 cụm), để lần quét sau không hiện lại
+function Read-CadIgnore([string]$Path) {
+  $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+  if ($Path -and (Test-Path -LiteralPath $Path)) {
+    foreach ($ln in [IO.File]::ReadAllLines($Path, [Text.Encoding]::UTF8)) { $w = $ln.Trim([char[]]@([char]0xFEFF, [char]32, [char]9)); if ($w) { [void]$set.Add($w) } }
+  }
+  return , $set
+}
+
+function Add-CadIgnore([string]$Path, $Words) {
+  $text = (@($Words) -join "`r`n") + "`r`n"
+  [IO.File]::AppendAllText($Path, $text, (New-Object Text.UTF8Encoding $false))
+}
+
+# ---------- Thêm từ mới vào từ điển ----------
+# Hàng chờ data/cad-terms-queue.json: trợ lý ghi vào, add-terms.mjs (Node.js) chuyển sang cad-terms-tc.json
+# rồi build lại dict-tc-offline.json. Từ trong hàng chờ được nạp đè vào bộ nhớ ngay, không cần chờ Node.
+
+function Read-CadQueue([string]$Path) {
+  if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return , @() }
+  try { $q = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8).TrimStart([char]0xFEFF) | ConvertFrom-Json }
+  catch { return , @() }
+  return , @($q.terms | Where-Object { $_ -and $_.tc })
+}
+
+# Items: @{ tc; pinyin; zhuyin; vi; category; context }. Cùng chữ thì mục mới thay mục cũ. Trả số mục trong hàng chờ.
+function Add-CadQueue([string]$Path, $Items) {
+  $all = New-Object System.Collections.Generic.List[object]
+  $old = Read-CadQueue $Path
+  foreach ($q in $old) { $all.Add($q) }
+  foreach ($it in $Items) {
+    $tc = [string]$it.tc
+    for ($k = $all.Count - 1; $k -ge 0; $k--) { if ([string]$all[$k].tc -ceq $tc) { $all.RemoveAt($k) } }
+    $all.Add([pscustomobject][ordered]@{
+        tc       = $tc
+        pinyin   = [string]$it.pinyin
+        zhuyin   = [string]$it.zhuyin
+        vi       = [string]$it.vi
+        category = [string]$it.category
+        context  = [string]$it.context
+        at       = (Get-Date).ToString('s')
+      })
+  }
+  Write-CadJson $Path ([ordered]@{ format = 'hsk16-cad-queue'; version = 1; terms = $all.ToArray() })
+  return $all.Count
+}
+
+# Nạp đè từ người dùng thêm vào từ điển trong bộ nhớ (tra được ngay). Thuật ngữ chuẩn có sẵn thì giữ nguyên.
+function Add-CadOverlay($Dict, $Items) {
+  $n = 0
+  foreach ($it in $Items) {
+    if (-not $it) { continue }
+    $tc = Get-CadHanText ([string]$it.tc)
+    if (-not $tc -or -not $it.vi) { continue }
+    $cur = $null
+    $rest = @()
+    if ($Dict.Map.TryGetValue($tc, [ref]$cur)) {
+      if (@($cur | Where-Object { $_.src -eq 'cad' -and -not $_.user }).Count) { continue }
+      $rest = @($cur | Where-Object { -not $_.user })
+    }
+    $e = [pscustomobject]@{ p = [string]$it.pinyin; z = [string]$it.zhuyin; vi = [string]$it.vi; cat = [string]$it.category; src = 'cad'; user = $true }
+    $Dict.Map[$tc] = @(@($e) + $rest)
+    if ($tc.Length -gt $Dict.MaxLen) { $Dict.MaxLen = $tc.Length }
+    $n++
+  }
+  $Dict.Count = $Dict.Map.Count
+  return $n
+}
+
+function Find-CadNode($Cfg) {
+  if ($Cfg.NodePath -and (Test-Path -LiteralPath $Cfg.NodePath)) { return [string]$Cfg.NodePath }
+  $cmd = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($cmd) { return $cmd.Path }
+  foreach ($p in @("$env:ProgramFiles\nodejs\node.exe", "${env:ProgramFiles(x86)}\nodejs\node.exe", "$env:LOCALAPPDATA\Programs\nodejs\node.exe")) {
+    if ($p -and (Test-Path -LiteralPath $p)) { return $p }
+  }
+  return $null
+}
+
+# Chạy add-terms.mjs. Dùng được cả trong luồng nền ([PowerShell]::Create) nên không gọi hàm nào khác trong file này.
+$CadNodeScript = {
+  param($Node, $Script, $QueuePath, $TermsPath, $DictPath)
+  try {
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $Node
+    $psi.Arguments = ('--no-warnings "{0}" --queue "{1}" --terms "{2}" --dict "{3}"' -f $Script, $QueuePath, $TermsPath, $DictPath)
+    $psi.WorkingDirectory = Split-Path -Parent $Script
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+    $proc = [Diagnostics.Process]::Start($psi)
+    $errTask = $proc.StandardError.ReadToEndAsync()
+    $out = $proc.StandardOutput.ReadToEnd()
+    if (-not $proc.WaitForExit(60000)) {
+      try { $proc.Kill() } catch { }
+      return @{ Ok = $false; Error = 'Node.js chạy quá 60 giây' }
+    }
+    return @{ Ok = $true; Code = $proc.ExitCode; Out = $out; Err = $errTask.Result }
+  } catch { return @{ Ok = $false; Error = $_.Exception.Message } }
+}
+
+function Invoke-CadAddTerms($Cfg, [string]$Root, [string]$Node) {
+  $res = & $CadNodeScript $Node (Join-Path $Root 'add-terms.mjs') $Cfg.QueuePath $Cfg.TermsPath $Cfg.DictPath
+  return (ConvertFrom-CadNodeResult $res)
+}
+
+# Kết quả add-terms.mjs (1 dòng JSON ở stdout) -> đối tượng có ok, added, updated, skipped, rejected, dictCount...
+function ConvertFrom-CadNodeResult($Res) {
+  if (-not $Res) { return [pscustomobject]@{ ok = $false; error = 'không có kết quả' } }
+  if (-not $Res.Ok) { return [pscustomobject]@{ ok = $false; error = [string]$Res.Error } }
+  $line = @([string]$Res.Out -split "\r?\n" | Where-Object { $_.Trim().StartsWith('{') }) | Select-Object -Last 1
+  if (-not $line) { return [pscustomobject]@{ ok = $false; error = "Node.js không trả kết quả (mã $($Res.Code)). $([string]$Res.Err)".Trim() } }
+  try { return ($line | ConvertFrom-Json) } catch { return [pscustomobject]@{ ok = $false; error = "kết quả Node.js lạ: $line" } }
+}
+
+function Format-CadNodeResult($R) {
+  if (-not $R.ok) { return "Chưa ghi được vào file từ điển ($($R.error)). Từ mới vẫn tra được ngay, đang nằm ở hàng chờ." }
+  $parts = New-Object System.Collections.Generic.List[string]
+  $added = @($R.added); $updated = @($R.updated); $skipped = @($R.skipped); $rejected = @($R.rejected)
+  if ($added.Count) { $parts.Add("thêm $($added -join ', ')") }
+  if ($updated.Count) { $parts.Add("sửa $($updated -join ', ')") }
+  if ($skipped.Count) { $parts.Add("bỏ qua $(($skipped | ForEach-Object { $_.tc }) -join ', ') (đã có trong danh sách chuẩn)") }
+  if ($rejected.Count) { $parts.Add("lỗi: " + (($rejected | ForEach-Object { "$($_.tc) - $($_.error)" }) -join '; ')) }
+  if (-not $parts.Count) { $parts.Add('không có thay đổi') }
+  $msg = 'Cập nhật từ điển: ' + ($parts -join ', ') + '.'
+  if ($R.dictCount) { $msg += " Từ điển có $($R.dictCount) mục." }
+  if ($rejected.Count) { $msg += ' Sửa lại từ lỗi rồi lưu lần nữa.' }
+  return $msg
 }

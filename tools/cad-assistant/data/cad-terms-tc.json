@@ -6,7 +6,7 @@
       "pinyin": "Có dấu thanh, mỗi âm tiết cách nhau 1 dấu cách, ghi thanh gốc (không ghi biến điệu của 不/一).",
       "zhuyin": "Sinh tự động từ pinyin bằng lib/zhuyin.mjs (node build-dict.mjs --fill-zhuyin), không gõ tay.",
       "category": "vật liệu | gia công | lắp đặt | ghi chú",
-      "confidence": "high = thuật ngữ thông dụng, chắc chắn; check = cần kiểm, lý do ghi ở note"
+      "confidence": "high = thuật ngữ thông dụng, chắc chắn; check = cần kiểm, lý do ghi ở note; user = người dùng tự thêm trên trợ lý Windows (add-terms.mjs ghi, kèm ngày added; autoPinyin = pinyin lấy tự động, chưa kiểm)"
     }
   },
   "terms": [

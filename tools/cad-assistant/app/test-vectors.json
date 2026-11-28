@@ -1,7 +1,219 @@
 {
-  "note": "Sinh tự động bởi test-app.mjs từ lib/lookup.mjs. Không sửa tay.",
+  "note": "Sinh tự động bởi test-app.mjs từ lib/lookup.mjs, lib/scan.mjs và cad-dich.lsp. Không sửa tay.",
   "dictCount": 923,
+  "maxLen": 4,
   "hitWord": "鋁板",
+  "miniDict": {
+    "鋁板": [
+      {
+        "p": "lǚ bǎn",
+        "z": "ㄌㄩˇ ㄅㄢˇ",
+        "vi": "Tấm nhôm, nhôm tấm",
+        "cat": "vật liệu",
+        "src": "cad"
+      },
+      {
+        "p": "lǚbǎn",
+        "z": "ㄌㄩˇ ㄅㄢˇ",
+        "vi": "Tấm nhôm",
+        "cat": "từ ví dụ bộ thủ",
+        "src": "bothu"
+      }
+    ],
+    "厚度": [
+      {
+        "p": "hòu dù",
+        "z": "ㄏㄡˋ ㄉㄨˋ",
+        "vi": "Độ dày",
+        "cat": "ghi chú",
+        "src": "cad"
+      },
+      {
+        "p": "hòudù",
+        "z": "ㄏㄡˋ ㄉㄨˋ",
+        "vi": "Độ dày",
+        "cat": "từ ví dụ bộ thủ",
+        "src": "bothu"
+      }
+    ],
+    "氟碳烤漆": [
+      {
+        "p": "fú tàn kǎo qī",
+        "z": "ㄈㄨˊ ㄊㄢˋ ㄎㄠˇ ㄑㄧ",
+        "vi": "Sơn fluorocarbon (PVDF) sấy nhiệt",
+        "cat": "gia công",
+        "src": "cad"
+      }
+    ],
+    "不鏽鋼": [
+      {
+        "p": "bù xiù gāng",
+        "z": "ㄅㄨˋ ㄒㄧㄡˋ ㄍㄤ",
+        "vi": "Thép không gỉ (inox)",
+        "cat": "vật liệu",
+        "src": "cad",
+        "note": "Khi đọc, 不 biến điệu thành bú."
+      }
+    ],
+    "髮絲紋": [
+      {
+        "p": "fà sī wén",
+        "z": "ㄈㄚˋ ㄙ ㄨㄣˊ",
+        "vi": "Vân xước hairline (HL)",
+        "cat": "gia công",
+        "src": "cad"
+      }
+    ],
+    "滿焊": [
+      {
+        "p": "mǎn hàn",
+        "z": "ㄇㄢˇ ㄏㄢˋ",
+        "vi": "Hàn kín (hàn liên tục suốt đường hàn)",
+        "cat": "gia công",
+        "src": "cad"
+      }
+    ],
+    "研磨": [
+      {
+        "p": "yán mó",
+        "z": "ㄧㄢˊ ㄇㄛˊ",
+        "vi": "Mài",
+        "cat": "gia công",
+        "src": "cad"
+      }
+    ],
+    "磨": [
+      {
+        "p": "mó",
+        "z": "ㄇㄛˊ",
+        "vi": "Mài (như trong 打磨)",
+        "cat": "từ ví dụ bộ thủ",
+        "src": "bothu"
+      }
+    ],
+    "拋光": [
+      {
+        "p": "pāo guāng",
+        "z": "ㄆㄠ ㄍㄨㄤ",
+        "vi": "Đánh bóng",
+        "cat": "gia công",
+        "src": "cad"
+      }
+    ],
+    "帷幕牆": [
+      {
+        "p": "wéi mù qiáng",
+        "z": "ㄨㄟˊ ㄇㄨˋ ㄑㄧㄤˊ",
+        "vi": "Vách kính mặt dựng (curtain wall)",
+        "cat": "lắp đặt",
+        "src": "cad"
+      }
+    ],
+    "直料": [
+      {
+        "p": "zhí liào",
+        "z": "ㄓˊ ㄌㄧㄠˋ",
+        "vi": "Thanh đứng (mullion)",
+        "cat": "lắp đặt",
+        "src": "cad",
+        "check": true,
+        "note": "Cách gọi theo xưởng nhôm; chưa đối chiếu tài liệu chuẩn, có nơi gọi 立柱 hoặc 豎框."
+      }
+    ],
+    "橫料": [
+      {
+        "p": "héng liào",
+        "z": "ㄏㄥˊ ㄌㄧㄠˋ",
+        "vi": "Thanh ngang (transom)",
+        "cat": "lắp đặt",
+        "src": "cad",
+        "check": true,
+        "note": "Cách gọi theo xưởng nhôm; chưa đối chiếu tài liệu chuẩn, có nơi gọi 橫樑 hoặc 橫框."
+      }
+    ],
+    "間距": [
+      {
+        "p": "jiān jù",
+        "z": "ㄐㄧㄢ ㄐㄩˋ",
+        "vi": "Khoảng cách, bước (giữa các chi tiết)",
+        "cat": "ghi chú",
+        "src": "cad",
+        "note": "間 ở đây đọc jiān (khoảng giữa), không phải jiàn."
+      }
+    ],
+    "現場": [
+      {
+        "p": "xiàn chǎng",
+        "z": "ㄒㄧㄢˋ ㄔㄤˇ",
+        "vi": "Hiện trường, công trường",
+        "cat": "lắp đặt",
+        "src": "cad"
+      },
+      {
+        "p": "xiànchǎng",
+        "z": "ㄒㄧㄢˋ ㄔㄤˇ",
+        "vi": "Hiện trường, tại chỗ",
+        "cat": "từ ví dụ bộ thủ",
+        "src": "bothu"
+      }
+    ],
+    "丈量": [
+      {
+        "p": "zhàng liáng",
+        "z": "ㄓㄤˋ ㄌㄧㄤˊ",
+        "vi": "Đo đạc (đo thực tế)",
+        "cat": "ghi chú",
+        "src": "cad"
+      }
+    ],
+    "為準": [
+      {
+        "p": "wéi zhǔn",
+        "z": "ㄨㄟˊ ㄓㄨㄣˇ",
+        "vi": "Lấy làm chuẩn (trong mẫu câu 以…為準)",
+        "cat": "ghi chú",
+        "src": "cad"
+      }
+    ],
+    "結構膠": [
+      {
+        "p": "jié gòu jiāo",
+        "z": "ㄐㄧㄝˊ ㄍㄡˋ ㄐㄧㄠ",
+        "vi": "Keo kết cấu (silicone kết cấu)",
+        "cat": "vật liệu",
+        "src": "cad"
+      }
+    ],
+    "耐候膠": [
+      {
+        "p": "nài hòu jiāo",
+        "z": "ㄋㄞˋ ㄏㄡˋ ㄐㄧㄠ",
+        "vi": "Keo chống thời tiết (keo trám khe ngoài trời)",
+        "cat": "vật liệu",
+        "src": "cad"
+      }
+    ],
+    "打膠": [
+      {
+        "p": "dǎ jiāo",
+        "z": "ㄉㄚˇ ㄐㄧㄠ",
+        "vi": "Bơm keo, bắn keo",
+        "cat": "lắp đặt",
+        "src": "cad"
+      }
+    ],
+    "高": [
+      {
+        "p": "gāo",
+        "z": "ㄍㄠ",
+        "vi": "cao",
+        "hv": "CAO",
+        "cat": "bộ thủ",
+        "kx": 189,
+        "src": "bothu"
+      }
+    ]
+  },
   "decode": [
     {
       "label": "\\U+XXXX (LISP cũ)",
@@ -60,6 +272,72 @@
       "expect": "[電] | [腦]"
     }
   ],
+  "scan": {
+    "content": "﻿#CADSCAN\t1\tA棟立面圖.dwg\t8\r\n3\t牆底部高程\r\n1\t\\M+2BE54\\M+2AA4F厚\r\n1\t帷幕牆直料與橫料間距\r\n1\t鋁板厚度 氟碳烤漆 結構膠及耐候膠打膠前須清潔\r\n",
+    "drawing": "A棟立面圖.dwg",
+    "lines": [
+      "3|牆底部高程",
+      "1|鋁板厚",
+      "1|帷幕牆直料與橫料間距",
+      "1|鋁板厚度 氟碳烤漆 結構膠及耐候膠打膠前須清潔"
+    ],
+    "ignore": [
+      "及"
+    ],
+    "expect": [
+      "牆底部高程|3|牆底部高程",
+      "前須清潔|1|鋁板厚度 氟碳烤漆 結構膠及耐候膠打膠前須清潔",
+      "厚|1|鋁板厚",
+      "與|1|帷幕牆直料與橫料間距"
+    ]
+  },
+  "overlay": {
+    "item": {
+      "tc": "高程",
+      "pinyin": "gao1 cheng2",
+      "zhuyin": "",
+      "vi": "Cao độ (ca kiểm thử)",
+      "category": "ghi chú"
+    },
+    "note": "牆底部高程+536.5",
+    "before": "[牆] | [底] | [部] | 高=cao | [程] | [+536.5]",
+    "after": "[牆] | [底] | [部] | 高程=Cao độ (ca kiểm thử) | [+536.5]",
+    "runsBefore": "牆底部高程",
+    "runsAfter": "牆底部"
+  },
+  "addTerms": {
+    "queue": [
+      {
+        "tc": "高程",
+        "pinyin": "gao1 cheng2",
+        "zhuyin": "",
+        "vi": "Cao độ (ca kiểm thử)",
+        "category": "ghi chú",
+        "context": "牆底部高程+536.5"
+      },
+      {
+        "tc": "牆底部",
+        "pinyin": "qiang2",
+        "zhuyin": "",
+        "vi": "ca kiểm thử pinyin thiếu âm tiết",
+        "category": "ghi chú",
+        "context": ""
+      },
+      {
+        "tc": "鋁板",
+        "pinyin": "",
+        "zhuyin": "",
+        "vi": "ca kiểm thử trùng thuật ngữ chuẩn",
+        "category": "vật liệu",
+        "context": ""
+      }
+    ],
+    "expectAdded": "高程",
+    "expectPinyin": "gāo chéng",
+    "expectZhuyin": "ㄍㄠ ㄔㄥˊ",
+    "expectRejected": "牆底部",
+    "expectSkipped": "鋁板"
+  },
   "samples": [
     {
       "label": "ghi chú tấm nhôm",

@@ -1,5 +1,6 @@
-﻿# Kiểm phần lõi trợ lý (core.ps1) trên Windows bằng bộ ca test-vectors.json (đáp án sinh từ lib/lookup.mjs),
-# rồi giả lập lệnh DC: ghi ghi chú phồn thể vào C:\Temp\cad_dich_input.txt để popup bật lên.
+﻿# Kiểm phần lõi trợ lý (core.ps1) trên Windows bằng bộ ca test-vectors.json (đáp án sinh từ lib/lookup.mjs,
+# lib/scan.mjs và cad-dich.lsp trên máy dev), chạy add-terms.mjs thật trên bản sao tạm,
+# rồi giả lập lệnh DC (ghi C:\Temp\cad_dich_input.txt) và lệnh DQ (ghi %TEMP%\cad_scan_new.txt) để popup bật lên.
 # Chạy bằng test-gia-lap.bat (thêm -NoFlow để bỏ phần giả lập). Lưu file này dạng UTF-8 có BOM.
 param([switch]$NoFlow)
 
@@ -14,11 +15,21 @@ function Check([bool]$Cond, [string]$Msg) {
   if ($Cond) { Write-Host "ĐẠT    $Msg" -ForegroundColor Green } else { Write-Host "TRƯỢT  $Msg" -ForegroundColor Red; $script:Fails++ }
 }
 
-# 1. Nạp từ điển
+# Từ điển thu nhỏ mang theo trong test-vectors.json: kết quả không đổi khi người dùng đã thêm từ vào từ điển thật
+function New-MiniDict {
+  $map = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+  foreach ($p in $V.miniDict.PSObject.Properties) { $map[$p.Name] = @($p.Value) }
+  return [pscustomobject]@{ Map = $map; MaxLen = [int]$V.maxLen; Count = $map.Count }
+}
+function Format-Segs($Segs) { ($Segs | ForEach-Object { if ($_.Hits) { "$($_.Text)=$($_.Hits[0].vi)" } else { "[$($_.Text)]" } }) -join ' | ' }
+
+# 1. Nạp từ điển thật
 $sw = [Diagnostics.Stopwatch]::StartNew()
-$Dict = Import-CadDict $Cfg.DictPath
+$Dict = Import-CadDict $Cfg.DictPath $Cfg.QueuePath
 $sw.Stop()
-Check ($Dict.Count -eq $V.dictCount) "nạp $($Dict.Count) mục (cần $($V.dictCount)) trong $($sw.ElapsedMilliseconds) ms"
+Check ($Dict.Count -ge $V.dictCount) "nạp từ điển thật: $($Dict.Count) mục (bản gốc $($V.dictCount), nhiều hơn là do đã thêm từ) trong $($sw.ElapsedMilliseconds) ms"
+Check ([bool]$Dict.Map.ContainsKey($V.hitWord)) "từ điển thật có $($V.hitWord)"
+$Mini = New-MiniDict
 
 # 2. Giải mã chuỗi từ AutoCAD
 foreach ($c in $V.decode) {
@@ -27,21 +38,20 @@ foreach ($c in $V.decode) {
 }
 
 # 3. Tách cụm từ: phải giống hệt bản JavaScript đã kiểm (lib/lookup.mjs)
-function Format-Segs($Segs) { ($Segs | ForEach-Object { if ($_.Hits) { "$($_.Text)=$($_.Hits[0].vi)" } else { "[$($_.Text)]" } }) -join ' | ' }
 foreach ($c in $V.segment) {
-  $got = Format-Segs (Split-CadText $Dict $c.input)
+  $got = Format-Segs (Split-CadText $Mini $c.input)
   Check ($got -ceq $c.expect) "tách '$($c.input)'"
   if ($got -cne $c.expect) { Write-Host "       được: $got`n       cần:  $($c.expect)" }
 }
 
 # Ca đối chứng: kỳ vọng sai phải trượt, từ điển thiếu 1 từ phải tra ra khác
 $c0 = $V.segment[0]
-Check ((Format-Segs (Split-CadText $Dict $c0.input)) -cne ($c0.expect + 'x')) 'đối chứng: kỳ vọng sai phải bị phát hiện'
-$small = [pscustomobject]@{ Map = New-Object 'System.Collections.Generic.Dictionary[string,object]'; MaxLen = $Dict.MaxLen }
-foreach ($k in $Dict.Map.Keys) { if ($k -ne $V.hitWord) { $small.Map[$k] = $Dict.Map[$k] } }
+Check ((Format-Segs (Split-CadText $Mini $c0.input)) -cne ($c0.expect + 'x')) 'đối chứng: kỳ vọng sai phải bị phát hiện'
+$small = New-MiniDict
+[void]$small.Map.Remove($V.hitWord)
 Check ((Format-Segs (Split-CadText $small $c0.input)) -cne $c0.expect) "đối chứng: bỏ $($V.hitWord) khỏi từ điển thì kết quả phải khác"
 
-# 4. Tốc độ tra (yêu cầu dưới 100 ms mỗi ghi chú)
+# 4. Tốc độ tra (yêu cầu dưới 100 ms mỗi ghi chú), đo trên từ điển thật
 $long = ($V.segment | ForEach-Object { $_.input }) -join '，'
 $sw = [Diagnostics.Stopwatch]::StartNew()
 for ($k = 0; $k -lt 20; $k++) { [void](Split-CadText $Dict $long) }
@@ -52,7 +62,7 @@ Check ($ms -lt 100) ("tra 1 ghi chú {0} ký tự: {1:N1} ms" -f $long.Length, $
 # 5. Lưu để ôn tập: không lưu trùng
 $tmp = Join-Path $env:TEMP "cad-dich-test-$PID.json"
 if (Test-Path $tmp) { Remove-Item $tmp }
-$all = Split-CadText $Dict $c0.input   # trả nguyên mảng, phải gán trước rồi mới lọc
+$all = Split-CadText $Mini $c0.input   # trả nguyên mảng, phải gán trước rồi mới lọc
 $segs = @($all | Where-Object { $_.Hits })
 $r1 = Save-CadWords $tmp @($segs[0], $segs[1]) $c0.input
 $r2 = Save-CadWords $tmp @($segs[1], $segs[2]) $c0.input
@@ -61,11 +71,71 @@ Check ($r1.Added -eq 2 -and $r2.Added -eq 1 -and $r2.Skipped -eq 1 -and @($saved
 Check ($saved.format -eq 'hsk16-cad-words' -and $saved.words[0].tc -eq $segs[0].Text -and $saved.words[0].zhuyin -eq $segs[0].Hits[0].z) 'file lưu có đủ chữ, zhuyin, đúng định dạng'
 Remove-Item $tmp
 
+# 6. Quét từ mới (lệnh DQ): đọc file quét, lọc số đo, gom cụm chưa có nghĩa, xếp theo số lần
+$scan = ConvertFrom-CadScan $V.scan.content
+$gotLines = @($scan.Lines | ForEach-Object { '{0}|{1}' -f $_.Times, $_.Text }) -join ' / '
+Check ($scan.Drawing -ceq $V.scan.drawing -and $gotLines -ceq (@($V.scan.lines) -join ' / ')) "đọc file quét: bản vẽ '$($scan.Drawing)', $(@($scan.Lines).Count) chuỗi (giải cả mã Big5 \M+)"
+$ignore = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+foreach ($w in $V.scan.ignore) { [void]$ignore.Add($w) }
+$cands = Get-CadScanCandidates $Mini $scan.Lines $ignore
+$gotC = @($cands | ForEach-Object { '{0}|{1}|{2}' -f $_.Text, $_.Times, $_.Context }) -join ' / '
+$wantC = @($V.scan.expect) -join ' / '
+$shortC = @($cands | ForEach-Object { '{0}×{1}' -f $_.Text, $_.Times }) -join ', '
+Check ($gotC -ceq $wantC) "cụm chưa có nghĩa, xếp theo số lần: $shortC"
+if ($gotC -cne $wantC) { Write-Host "       được: $gotC`n       cần:  $wantC" }
+$noIgnore = Get-CadScanCandidates $Mini $scan.Lines $null
+Check ($noIgnore.Count -eq $cands.Count + 1) 'đối chứng: bỏ danh sách Bỏ qua thì hiện thêm đúng 1 cụm'
+
+# 7. Thêm từ mới vào bộ nhớ (tra được ngay, chưa cần Node.js)
+$ov = $V.overlay
+$d2 = New-MiniDict
+Check ((Format-Segs (Split-CadText $d2 $ov.note)) -ceq $ov.before -and ((Get-CadScanRuns $d2 $ov.note) -join ' | ') -ceq $ov.runsBefore) "trước khi thêm: $($ov.before)"
+$n = Add-CadOverlay $d2 @($ov.item)
+Check ($n -eq 1 -and (Format-Segs (Split-CadText $d2 $ov.note)) -ceq $ov.after) "thêm $($ov.item.tc) vào bộ nhớ: $(Format-Segs (Split-CadText $d2 $ov.note))"
+Check (((Get-CadScanRuns $d2 $ov.note) -join ' | ') -ceq $ov.runsAfter) "cụm còn thiếu nghĩa sau khi thêm: $((Get-CadScanRuns $d2 $ov.note) -join ' | ')"
+$n2 = Add-CadOverlay $d2 @([pscustomobject]@{ tc = $V.hitWord; vi = 'x'; pinyin = ''; zhuyin = ''; category = 'ghi chú' })
+Check ($n2 -eq 0 -and $d2.Map[$V.hitWord][0].vi -ne 'x') "không ghi đè thuật ngữ chuẩn $($V.hitWord)"
+
+# 8. Hàng chờ + add-terms.mjs chạy thật (trên bản sao tạm của file dữ liệu)
+$node = Find-CadNode $Cfg
+if (-not $node) {
+  Write-Host 'BỎ QUA  add-terms.mjs: máy chưa có Node.js (từ mới vẫn dùng được trong bộ nhớ và hàng chờ, nhưng không ghi được vào cad-terms-tc.json)' -ForegroundColor Yellow
+} else {
+  Write-Host "Node.js: $node ($(& $node --version))"
+  $dir = Join-Path $env:TEMP "cad-dich-flow-$PID"
+  [void](New-Item -ItemType Directory -Path $dir -Force)
+  $tcfg = [pscustomobject]@{
+    QueuePath = Join-Path $dir 'cad-terms-queue.json'
+    TermsPath = Join-Path $dir 'cad-terms-tc.json'
+    DictPath  = Join-Path $dir 'dict-tc-offline.json'
+  }
+  Copy-Item -LiteralPath $Cfg.TermsPath -Destination $tcfg.TermsPath
+  Copy-Item -LiteralPath $Cfg.DictPath -Destination $tcfg.DictPath
+  $at = $V.addTerms
+  $q = Add-CadQueue $tcfg.QueuePath @($at.queue)
+  Check ($q -eq @($at.queue).Count) "ghi hàng chờ $q từ"
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $res = Invoke-CadAddTerms $tcfg $Root $node
+  $sw.Stop()
+  Check ([bool]$res.ok) "add-terms.mjs chạy xong trong $($sw.ElapsedMilliseconds) ms: $(Format-CadNodeResult $res)"
+  if ($res.ok) {
+    Check (@($res.added) -contains $at.expectAdded -and @($res.rejected | ForEach-Object { $_.tc }) -contains $at.expectRejected -and @($res.skipped | ForEach-Object { $_.tc }) -contains $at.expectSkipped) "thêm $($at.expectAdded), giữ lại từ lỗi $($at.expectRejected), bỏ qua từ trùng $($at.expectSkipped)"
+    $fresh = Import-CadDict $tcfg.DictPath
+    $h = $fresh.Map[$at.expectAdded][0]
+    Check ($h.p -ceq $at.expectPinyin -and $h.z -ceq $at.expectZhuyin -and $h.user) "nạp lại từ điển: $($at.expectAdded) = $($h.p) / $($h.z) / $($h.vi)"
+    $left = Read-CadQueue $tcfg.QueuePath
+    Check ($left.Count -eq 1 -and $left[0].tc -eq $at.expectRejected -and $left[0].error) "hàng chờ còn từ lỗi kèm lý do: $($left[0].error)"
+    $termsText = [IO.File]::ReadAllText($tcfg.TermsPath, [Text.Encoding]::UTF8)
+    Check ($termsText.Contains("{ `"tc`": `"$($at.expectAdded)`"")) 'cad-terms-tc.json (bản sao) có dòng từ mới đúng định dạng'
+  }
+  Remove-Item -LiteralPath $dir -Recurse -Force
+}
+
 Write-Host ''
 if ($script:Fails) { Write-Host "$script:Fails phép kiểm TRƯỢT" -ForegroundColor Red } else { Write-Host 'Tất cả phép kiểm đạt.' -ForegroundColor Green }
 if ($NoFlow) { exit $script:Fails }
 
-# 6. Giả lập lệnh DC
+# 9. Giả lập lệnh DC và DQ trên ứng dụng thật
 function Test-AppRunning {
   if (-not (Test-Path -LiteralPath $Cfg.PidPath)) { return $false }
   $p = (Get-Content -LiteralPath $Cfg.PidPath -Raw).Trim()
@@ -87,4 +157,14 @@ foreach ($note in $V.samples) {
   Write-Host "   Popup ở góc phải dưới phải hiện: $($note.expect)"
   Start-Sleep -Seconds 6
 }
-Write-Host "`nXong. Kiểm thêm bằng tay: bấm 'Copy bản dịch' rồi Ctrl+V vào Notepad; chọn 1 dòng rồi bấm 'Lưu để ôn tập'."
+
+Write-Host "`nGiả lập lệnh DQ (ghi vào $($Cfg.ScanPath)):"
+[IO.File]::WriteAllText($Cfg.ScanPath, $V.scan.content.TrimStart([char]0xFEFF), (New-Object Text.UTF8Encoding $true))
+$liveScan = ConvertFrom-CadScan $V.scan.content
+$liveIgnore = Read-CadIgnore $Cfg.IgnorePath
+$liveCands = Get-CadScanCandidates $Dict $liveScan.Lines $liveIgnore
+$liveText = @($liveCands | ForEach-Object { '{0} ({1} lần)' -f $_.Text, $_.Times }) -join ', '
+Write-Host "   Cửa sổ phải chuyển sang tab 'Từ mới từ bản vẽ', bảng có: $liveText"
+Write-Host "`nXong. Kiểm thêm bằng tay (xem HANDOVER-WINDOWS.md, mục 4):"
+Write-Host "  - Tab Dịch ghi chú: bấm 'Copy bản dịch' rồi Ctrl+V vào Notepad; chọn 1 dòng rồi bấm 'Lưu để ôn tập'."
+Write-Host "  - Tab Từ mới: KHÔNG gõ nghĩa thật cho từ thử ở đây nếu chưa chắc nghĩa; muốn thử nút Cập nhật hệ thống thì làm theo HANDOVER-WINDOWS.md."

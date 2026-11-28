@@ -1,0 +1,6 @@
+# Giữ nguyên kiểu xuống dòng khi clone trên Windows (core.autocrlf=true):
+# add-terms.mjs ghi JSON bằng LF; test-flow/test-app so từng byte. File .bat đã là CRLF trong repo.
+*.json text eol=lf
+*.mjs text eol=lf
+*.md text eol=lf
+*.bat -text

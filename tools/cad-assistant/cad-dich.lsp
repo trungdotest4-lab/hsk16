@@ -1,6 +1,8 @@
 ;;; cad-dich.lsp - Lenh DC (hoac CADDICH): lay chu tu TEXT/MTEXT, bo ma dinh dang,
 ;;; ghi ra C:\Temp\cad_dich_input.txt (UTF-8) va copy vao Clipboard,
 ;;; roi mo ung dung tro ly dich neu no chua chay.
+;;; Lenh DQ (hoac CADQUET): quet chu Han trong vung chon hoac ca ban ve, gom nhom, dem so lan,
+;;; ghi ra %TEMP%\cad_scan_new.txt de tro ly mo tab "Tu moi tu ban ve".
 ;;; File nay chi dung ky tu ASCII de AutoCAD doc dung o moi bang ma Windows.
 ;;; Huong dan: HUONG-DAN-CAD.md
 
@@ -11,6 +13,10 @@
 (or *cd-input* (setq *cd-input* "C:\\Temp\\cad_dich_input.txt"))
 (or *cd-pid*   (setq *cd-pid*   "C:\\Temp\\cad_dich_app.pid"))   ; ung dung tro ly ghi PID vao day
 (or *cd-app*   (setq *cd-app*   "C:\\CadDich\\start-assistant.bat")) ; duong dan ung dung tro ly (.bat hoac .exe)
+;; File quet cua lenh DQ: thu muc TEMP cua Windows (luon ghi duoc, ke ca may cong ty khoa o C:\)
+(or *cd-scan*
+    (setq *cd-scan* (strcat (if (getenv "TEMP") (vl-string-right-trim "\\" (getenv "TEMP")) *cd-dir*)
+                            "\\cad_scan_new.txt")))
 
 ;; ---------- Lam sach chuoi (ham thuan, khong goi AutoCAD) ----------
 
@@ -70,6 +76,47 @@
       (T (setq out (cons c out)))))
   (vl-string-trim " \t\r\n" (vl-list->string (reverse out))))
 
+;; Ky tu Han (LISP Unicode): CJK co ban, mo rong A, tuong thich, bo thu, U+3005 U+3007,
+;; mo rong B tro di (dang nua surrogate UTF-16 hoac ma > FFFF, tuy ban AutoCAD)
+(defun cd:han-p (c)
+  (or (<= 13312 c 40959) (<= 63744 c 64255) (<= 11904 c 12255) (= c 12293) (= c 12295)
+      (<= 55296 c 57343) (<= 131072 c 262143)))
+
+;; Chi giu cac cum chu Han; so do, ky hieu, chu Latin, dau cau, xuong dong -> 1 dau cach giua 2 cum.
+;; Giu nguyen ma \U+XXXX va \M+NXXXX chua giai (LISP cu) de ung dung giai ma.
+;; dbcs: LISP cu tren Windows bang ma 2 byte -> moi ky tu 2 byte coi la chu Han.
+(defun cd:han-only (s dbcs / l out sep k)
+  (setq l (vl-string->list s))
+  (while l
+    (setq k (cond
+              ((and dbcs (>= (car l) 129) (cdr l)) 2)
+              ((and (= (car l) 92) (= (cadr l) 85) (= (caddr l) 43) (cd:hex4 (cdddr l))) 7)
+              ((and (= (car l) 92) (= (cadr l) 77) (= (caddr l) 43)
+                    (cadddr l) (<= 49 (cadddr l) 53) (cd:hex4 (cddddr l))) 8)
+              ((cd:han-p (car l)) 1)))
+    (if k
+      (progn
+        (if (and sep out) (setq out (cons 32 out)))
+        (setq sep nil)
+        (repeat k (setq out (cons (car l) out) l (cdr l))))
+      (setq sep T l (cdr l))))
+  (vl-list->string (reverse out)))
+
+;; Gom chuoi giong nhau, dem so lan -> ((chuoi . so-lan) ...) xep nhieu lan truoc, cung so lan theo ma chu
+(defun cd:group (strs / acc p)
+  (foreach s strs
+    (if (setq p (assoc s acc))
+      (setq acc (subst (cons s (1+ (cdr p))) p acc))
+      (setq acc (cons (cons s 1) acc))))
+  (vl-sort acc
+    (function (lambda (a b)
+      (if (= (cdr a) (cdr b)) (< (car a) (car b)) (> (cdr a) (cdr b)))))))
+
+;; Cac dong cua file quet: dong dau "#CADSCAN<TAB>1<TAB>ten-ban-ve<TAB>so-doi-tuong", sau do "so-lan<TAB>chuoi"
+(defun cd:scan-lines (dwg n grp)
+  (cons (strcat "#CADSCAN\t1\t" dwg "\t" (itoa n))
+        (mapcar (function (lambda (p) (strcat (itoa (cdr p)) "\t" (car p)))) grp)))
+
 ;; ---------- Phan goi AutoCAD / Windows ----------
 
 (defun cd:unicode-p (/ r)
@@ -81,6 +128,13 @@
   (setq s "")
   (foreach p ed (if (= (car p) 3) (setq s (strcat s (cdr p)))))
   (strcat s (cdr (assoc 1 ed))))
+
+;; Chu cua 1 doi tuong khi quet: TEXT/MTEXT, MULTILEADER (noi dung MTEXT o ma 304). Khong co chu -> nil
+(defun cd:ent-text (ed / typ)
+  (setq typ (cdr (assoc 0 ed)))
+  (cond
+    ((and (member typ '("TEXT" "MTEXT")) (= (type (cdr (assoc 1 ed))) 'STR)) (cd:raw ed))
+    ((and (= typ "MULTILEADER") (= (type (cdr (assoc 304 ed))) 'STR)) (cdr (assoc 304 ed)))))
 
 ;; Thu tu doc: tren xuong duoi, cung dong thi trai sang phai
 (defun cd:sort (eds)
@@ -100,7 +154,9 @@
                   (vlax-put-property st 'Type 2)
                   (vlax-put-property st 'Charset "utf-8")
                   (vlax-invoke-method st 'Open)
-                  (vlax-invoke-method st 'WriteText str)
+                  (if (listp str)   ; danh sach dong: moi dong ket thuc bang CRLF
+                    (foreach x str (vlax-invoke-method st 'WriteText (strcat x "\r\n")))
+                    (vlax-invoke-method st 'WriteText str))
                   (vlax-invoke-method st 'SaveToFile path 2)
                   (vlax-invoke-method st 'Close)))
                 nil))
@@ -185,5 +241,52 @@
 
 (defun c:CADDICH () (c:DC))
 
-(princ "\ncad-dich.lsp da nap. Go DC (hoac CADDICH) de dich ghi chu ban ve.")
+;; Doi tuong chu nam trong dinh nghia block (khong tinh xref, block an danh *...): moi block tinh 1 lan
+(defun cd:block-eds (/ rec e ed out)
+  (while (setq rec (tblnext "BLOCK" (not rec)))
+    (if (and (not (wcmatch (cdr (assoc 2 rec)) "`**"))
+             (zerop (logand 20 (cdr (assoc 70 rec)))))
+      (progn
+        (setq e (cdr (assoc -2 rec)))
+        (while e
+          (setq ed (entget e))
+          (if (member (cdr (assoc 0 ed)) '("TEXT" "MTEXT" "MULTILEADER")) (setq out (cons ed out)))
+          (setq e (entnext e))))))
+  out)
+
+;; DQ: quet tu moi. Chon vung, hoac Enter de quet ca ban ve (moi layout + ben trong block).
+(defun c:DQ (/ flt ss all i eds uni dbcs s strs grp dir)
+  (setq flt '((0 . "TEXT,MTEXT,MULTILEADER"))
+        ss (cond ((ssget "_I" flt))
+                 ((progn (princ "\nChon vung can quet tu moi, hoac Enter de quet ca ban ve: ") (ssget flt)))))
+  (sssetfirst nil nil)
+  (if (not ss) (setq ss (ssget "_X" flt) all T))
+  (setq uni (cd:unicode-p)
+        dbcs (and (not uni)
+                  (member (getvar "SYSCODEPAGE") '("ANSI_932" "ANSI_936" "ANSI_949" "ANSI_950"))))
+  (if ss (progn (setq i 0) (repeat (sslength ss) (setq eds (cons (entget (ssname ss i)) eds) i (1+ i)))))
+  (if all (setq eds (append (cd:block-eds) eds)))
+  (foreach ed eds
+    (if (and (setq s (cd:ent-text ed))
+             (/= "" (setq s (cd:han-only (cd:clean s (/= "TEXT" (cdr (assoc 0 ed))) uni dbcs) dbcs))))
+      (setq strs (cons s strs))))
+  (princ (strcat "\nDa quet " (itoa (length eds)) " doi tuong chu" (if all " (ca ban ve)" "") "."))
+  (if (not strs)
+    (princ "\nKhong co chu Han nao.")
+    (progn
+      (setq grp (cd:group strs)
+            dir (vl-filename-directory *cd-scan*))
+      (if (not (vl-file-directory-p dir)) (vl-mkdir dir))
+      (princ (strcat "\n" (itoa (length strs)) " chuoi co chu Han, " (itoa (length grp)) " chuoi khac nhau."))
+      (princ (if (cd:write-utf8 *cd-scan* (cd:scan-lines (getvar "DWGNAME") (length eds) grp))
+               (strcat "\nDa ghi: " *cd-scan*)
+               (strcat "\nLOI: khong ghi duoc " *cd-scan*)))
+      (if (not (cd:app-running-p))
+        (if (cd:start-app) (princ "\nDang mo ung dung tro ly..."))
+        (princ "\nXem tab \"Tu moi tu ban ve\" tren cua so tro ly."))))
+  (princ))
+
+(defun c:CADQUET () (c:DQ))
+
+(princ "\ncad-dich.lsp da nap. Go DC (hoac CADDICH) de dich ghi chu, DQ (hoac CADQUET) de quet tu moi ca ban ve.")
 (princ)
