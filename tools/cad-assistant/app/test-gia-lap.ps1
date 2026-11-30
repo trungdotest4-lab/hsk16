@@ -8,11 +8,14 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'core.ps1')
 $Root = Split-Path -Parent $PSScriptRoot
 $Cfg = Get-CadConfig $Root
+$ResultFile = New-CadResultFile $Root 'test-gia-lap.txt'
+function Out-Test([string]$Text, [string]$Color = 'Gray') { Write-CadResult $ResultFile $Text $Color }
+trap { Out-Test "LỖI: $($_.Exception.Message) | $($_.ScriptStackTrace)" 'Red'; Out-Test "Kết quả đầy đủ: $ResultFile"; exit 1 }
 $V = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'test-vectors.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
 
 $script:Fails = 0
 function Check([bool]$Cond, [string]$Msg) {
-  if ($Cond) { Write-Host "ĐẠT    $Msg" -ForegroundColor Green } else { Write-Host "TRƯỢT  $Msg" -ForegroundColor Red; $script:Fails++ }
+  if ($Cond) { Out-Test "ĐẠT    $Msg" 'Green' } else { Out-Test "TRƯỢT  $Msg" 'Red'; $script:Fails++ }
 }
 
 # Từ điển thu nhỏ mang theo trong test-vectors.json: kết quả không đổi khi người dùng đã thêm từ vào từ điển thật
@@ -41,7 +44,7 @@ foreach ($c in $V.decode) {
 foreach ($c in $V.segment) {
   $got = Format-Segs (Split-CadText $Mini $c.input)
   Check ($got -ceq $c.expect) "tách '$($c.input)'"
-  if ($got -cne $c.expect) { Write-Host "       được: $got`n       cần:  $($c.expect)" }
+  if ($got -cne $c.expect) { Out-Test "       được: $got`n       cần:  $($c.expect)" }
 }
 
 # Ca đối chứng: kỳ vọng sai phải trượt, từ điển thiếu 1 từ phải tra ra khác
@@ -82,7 +85,7 @@ $gotC = @($cands | ForEach-Object { '{0}|{1}|{2}' -f $_.Text, $_.Times, $_.Conte
 $wantC = @($V.scan.expect) -join ' / '
 $shortC = @($cands | ForEach-Object { '{0}×{1}' -f $_.Text, $_.Times }) -join ', '
 Check ($gotC -ceq $wantC) "cụm chưa có nghĩa, xếp theo số lần: $shortC"
-if ($gotC -cne $wantC) { Write-Host "       được: $gotC`n       cần:  $wantC" }
+if ($gotC -cne $wantC) { Out-Test "       được: $gotC`n       cần:  $wantC" }
 $noIgnore = Get-CadScanCandidates $Mini $scan.Lines $null
 Check ($noIgnore.Count -eq $cands.Count + 1) 'đối chứng: bỏ danh sách Bỏ qua thì hiện thêm đúng 1 cụm'
 
@@ -176,12 +179,57 @@ Check ((Get-CadTmTime ([pscustomobject]@{ at = [datetime]'2026-01-02T08:00:00' }
 Remove-Item -LiteralPath $sync -Recurse -Force
 Remove-Item -LiteralPath $localTm -Force
 
+# 7e. Chữ in ra màn hình, và logic khung thêm từ (lấy đúng hàm của cad-dich-app.ps1, thay ô nhập bằng ô giả)
+Check ((ConvertTo-CadAscii 'ĐẠT → Đã thêm nghĩa đúng 高程') -ceq 'DAT -> Da them nghia dung ??') 'màn hình: bỏ dấu tiếng Việt, chữ Hán thành dấu hỏi'
+& {
+  $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'cad-dich-app.ps1'), [ref]$null, [ref]$null)
+  foreach ($n in 'Request-AddTerm', 'Get-AddDraft', 'Test-AddDirty', 'Open-AddPanel', 'Close-AddPanel', 'Save-AddPanel', 'Invoke-AddActions') {
+    $fn = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $n }, $true)
+    . ([scriptblock]::Create($fn.Extent.Text.Replace('[Windows.Forms.SystemInformation]::DoubleClickTime', '150')))
+  }
+  $st = @{ Saved = @(); Fail = $false }
+  function Write-Log { }
+  function Save-UserTerms($Items) { if ($st.Fail) { throw 'lỗi giả lập' }; $st.Saved += @($Items) }
+  function New-Box { $b = [pscustomobject]@{ Text = ''; Visible = $false; SelectedItem = '' }; $b | Add-Member ScriptMethod Focus { $true }; $b }
+  $AddUi = @{ Open = $false; Start = ''; Context = '' }
+  foreach ($k in 'Panel', 'Tc', 'Py', 'Zy', 'Vi', 'Cat', 'Err') { $AddUi[$k] = New-Box }
+  $App = @{ AddReq = $null; AddAt = $null; AddAct = ''; LastText = '牆底部高程+536.5' }
+  $form = @{ Visible = $true }
+  $Categories = @('vật liệu', 'gia công', 'lắp đặt', 'ghi chú')
+  $Dict = New-MiniDict
+  function Step([string]$Act) { $App.AddAct = $Act; Invoke-AddActions }
+  function Click([string]$T) { Request-AddTerm $T; Start-Sleep -Milliseconds 200; Invoke-AddActions }
+  Invoke-AddActions
+  Check (-not $AddUi.Open) 'khung thêm từ, đối chứng: không bấm thì không mở'
+  Request-AddTerm '牆底部'; Invoke-AddActions
+  Check (-not $AddUi.Open) 'vừa bấm: chưa mở trong thời gian bấm đúp'
+  Start-Sleep -Milliseconds 200; Invoke-AddActions
+  Check ($AddUi.Open -and $AddUi.Panel.Visible -and $AddUi.Tc.Text -ceq '牆底部' -and -not (Test-AddDirty)) 'hết thời gian bấm đúp: mở khung, điền sẵn chữ, chưa tính là gõ dở'
+  Step 'save'
+  Check ($AddUi.Open -and $st.Saved.Count -eq 0 -and $AddUi.Err.Text) 'đối chứng: chưa gõ nghĩa thì không lưu, khung vẫn mở'
+  $AddUi.Vi.Text = 'ca kiểm thử'
+  Click '程'
+  Check ((Test-AddDirty) -and $AddUi.Tc.Text -ceq '牆底部' -and $AddUi.Vi.Text -ceq 'ca kiểm thử') 'đang gõ dở mà bấm từ khác: giữ nguyên chữ đã gõ'
+  $st.Fail = $true
+  $threw = $false; try { Step 'save' } catch { $threw = $true }
+  Check ($threw -and $AddUi.Open -and $AddUi.Vi.Text -ceq 'ca kiểm thử') 'lưu bị lỗi: khung vẫn mở, chữ đã gõ còn nguyên'
+  $st.Fail = $false
+  Step 'save'
+  Check (-not $AddUi.Open -and $st.Saved.Count -eq 1 -and $st.Saved[0].tc -ceq '牆底部' -and $st.Saved[0].context -ceq $App.LastText) 'lưu được: đóng khung, gửi đúng 1 từ kèm ngữ cảnh'
+  Click '程'; $AddUi.Vi.Text = 'ca kiểm thử'; Step 'cancel'
+  Check (-not $AddUi.Open -and $st.Saved.Count -eq 1) 'hủy: đóng khung, không lưu'
+  Step 'save'
+  Check ($st.Saved.Count -eq 1) 'đối chứng: khung đã đóng thì lệnh lưu không có tác dụng'
+  $form.Visible = $false; Click '程'
+  Check (-not $AddUi.Open -and $null -eq $App.AddReq) 'popup đã ẩn: không mở khung'
+}
+
 # 8. Hàng chờ + add-terms.mjs chạy thật (trên bản sao tạm của file dữ liệu)
 $node = Find-CadNode $Cfg
 if (-not $node) {
-  Write-Host 'BỎ QUA  add-terms.mjs: máy chưa có Node.js (từ mới vẫn dùng được trong bộ nhớ và hàng chờ, nhưng không ghi được vào cad-terms-tc.json)' -ForegroundColor Yellow
+  Out-Test 'BỎ QUA  add-terms.mjs: máy chưa có Node.js (từ mới vẫn dùng được trong bộ nhớ và hàng chờ, nhưng không ghi được vào cad-terms-tc.json)' 'Yellow'
 } else {
-  Write-Host "Node.js: $node ($(& $node --version))"
+  Out-Test "Node.js: $node ($(& $node --version))"
   $dir = Join-Path $env:TEMP "cad-dich-flow-$PID"
   [void](New-Item -ItemType Directory -Path $dir -Force)
   $tcfg = [pscustomobject]@{
@@ -211,8 +259,9 @@ if (-not $node) {
   Remove-Item -LiteralPath $dir -Recurse -Force
 }
 
-Write-Host ''
-if ($script:Fails) { Write-Host "$script:Fails phép kiểm TRƯỢT" -ForegroundColor Red } else { Write-Host 'Tất cả phép kiểm đạt.' -ForegroundColor Green }
+Out-Test ''
+if ($script:Fails) { Out-Test "$script:Fails phép kiểm TRƯỢT" 'Red' } else { Out-Test 'Tất cả phép kiểm đạt.' 'Green' }
+Out-Test "Kết quả đầy đủ: $ResultFile"
 if ($NoFlow) { exit $script:Fails }
 
 # 9. Giả lập lệnh DC và DQ trên ứng dụng thật
@@ -221,9 +270,9 @@ function Test-AppRunning {
   $p = (Get-Content -LiteralPath $Cfg.PidPath -Raw).Trim()
   return [bool](Get-Process -Id $p -ErrorAction SilentlyContinue)
 }
-Write-Host "`nGiả lập lệnh DC (ghi vào $($Cfg.InputPath)):"
+Out-Test "`nGiả lập lệnh DC (ghi vào $($Cfg.InputPath)):"
 if (-not (Test-AppRunning)) {
-  Write-Host 'Trợ lý chưa chạy, đang mở start-assistant.bat...'
+  Out-Test 'Trợ lý chưa chạy, đang mở start-assistant.bat...'
   Start-Process -FilePath (Join-Path $Root 'start-assistant.bat') -WindowStyle Hidden
   Start-Sleep -Seconds 5
 }
@@ -233,18 +282,18 @@ if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -P
 foreach ($note in $V.samples) {
   # Ghi giống cad-dich.lsp: UTF-8 có BOM, xuống dòng CRLF
   [IO.File]::WriteAllText($Cfg.InputPath, ($note.text -replace "`r?`n", "`r`n"), (New-Object Text.UTF8Encoding $true))
-  Write-Host "`n-> Đã ghi: $($note.label)"
-  Write-Host "   Popup ở góc phải dưới phải hiện: $($note.expect)"
+  Out-Test "`n-> Đã ghi: $($note.label)"
+  Out-Test "   Popup ở góc phải dưới phải hiện: $($note.expect)"
   Start-Sleep -Seconds 6
 }
 
-Write-Host "`nGiả lập lệnh DQ (ghi vào $($Cfg.ScanPath)):"
+Out-Test "`nGiả lập lệnh DQ (ghi vào $($Cfg.ScanPath)):"
 [IO.File]::WriteAllText($Cfg.ScanPath, $V.scan.content.TrimStart([char]0xFEFF), (New-Object Text.UTF8Encoding $true))
 $liveScan = ConvertFrom-CadScan $V.scan.content
 $liveIgnore = Read-CadIgnore $Cfg.IgnorePath
 $liveCands = Get-CadScanCandidates $Dict $liveScan.Lines $liveIgnore
 $liveText = @($liveCands | ForEach-Object { '{0} ({1} lần)' -f $_.Text, $_.Times }) -join ', '
-Write-Host "   Cửa sổ phải chuyển sang tab 'Từ mới từ bản vẽ', bảng có: $liveText"
-Write-Host "`nXong. Kiểm thêm bằng tay (xem HANDOVER-WINDOWS.md, mục 4):"
-Write-Host "  - Tab Dịch ghi chú: bấm 'Copy bản dịch' rồi Ctrl+V vào Notepad; chọn 1 dòng rồi bấm 'Lưu để ôn tập'."
-Write-Host "  - Tab Từ mới: KHÔNG gõ nghĩa thật cho từ thử ở đây nếu chưa chắc nghĩa; muốn thử nút Cập nhật hệ thống thì làm theo HANDOVER-WINDOWS.md."
+Out-Test "   Cửa sổ phải chuyển sang tab 'Từ mới từ bản vẽ', bảng có: $liveText"
+Out-Test "`nXong. Kiểm thêm bằng tay (xem HANDOVER-WINDOWS.md, mục 4):"
+Out-Test "  - Tab Dịch ghi chú: bấm 'Copy bản dịch' rồi Ctrl+V vào Notepad; chọn 1 dòng rồi bấm 'Lưu để ôn tập'."
+Out-Test "  - Tab Từ mới: KHÔNG gõ nghĩa thật cho từ thử ở đây nếu chưa chắc nghĩa; muốn thử nút Cập nhật hệ thống thì làm theo HANDOVER-WINDOWS.md."

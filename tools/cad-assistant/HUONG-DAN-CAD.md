@@ -45,7 +45,7 @@ Gồm các phần chạy trên Windows, không cần Internet (trừ khi bật D
 5. Bấm **Cập nhật hệ thống**. Từ mới tra được ngay trên cả hai tab, không cần tắt mở trợ lý. Ở nền, trợ lý gọi `node add-terms.mjs`: ghi vào `data\cad-terms-tc.json` (đánh dấu `"confidence": "user"`, bỏ qua từ đã có trong danh sách chuẩn) rồi build lại `data\dict-tc-offline.json`. Kết quả hiện ở dòng trạng thái.
 6. Cụm không cần dịch (hư từ như `及`, `與`): chọn ô ở dòng đó, bấm **Bỏ qua dòng đang chọn**. Lần quét sau không hiện lại (danh sách ở `data\scan-ignore.txt`, mỗi dòng 1 cụm, sửa được bằng Notepad).
 
-Thêm nhanh từ màn hình dịch (`DC`): bấm vào dòng xám "(chưa có trong từ điển, bấm để thêm)", hoặc bôi đen một đoạn chữ ở ô trên cùng (ví dụ `高程` trong `牆底部高程+536.5`) rồi bấm **Thêm từ...**. Hộp thêm từ có ô Chữ, Pinyin, Zhuyin, Nghĩa, Loại. Từ đã tự thêm trước đây hiện "(tự thêm)" trong bảng tra. Mở lại hộp thêm từ với từ đó để sửa nghĩa.
+Thêm nhanh từ màn hình dịch (`DC`): bấm vào dòng xám "(chưa có trong từ điển, bấm để thêm)", hoặc bôi đen một đoạn chữ ở ô trên cùng (ví dụ `高程` trong `牆底部高程+536.5`) rồi bấm **Thêm từ...**. Khung nhập hiện ở cuối popup, có ô Chữ, Pinyin, Zhuyin, Nghĩa, Loại; `Enter` để lưu, `Esc` để hủy. Từ đã tự thêm trước đây hiện "(tự thêm)" trong bảng tra. Mở lại khung này với từ đó để sửa nghĩa.
 
 Từ pinyin sai (thiếu âm tiết, âm tiết lạ) không được ghi vào `cad-terms-tc.json`. Từ đó ở lại hàng chờ kèm lý do, vẫn tra được. Sửa bằng cách thêm lại đúng chữ đó.
 

@@ -175,6 +175,39 @@ $Text
 "@
 }
 
+# ---------- Kết quả kiểm thử ----------
+# Cửa sổ PowerShell có thể hiện tiếng Việt lỗi font: in ra màn hình bản ASCII không dấu (chữ Hán thành ?),
+# bản đầy đủ ghi vào file UTF-8 trong test-results.
+function ConvertTo-CadAscii([string]$Text) {
+  $t = $Text.Replace([string][char]0x0111, 'd').Replace([string][char]0x0110, 'D').Normalize([Text.NormalizationForm]::FormD)
+  $sb = New-Object System.Text.StringBuilder
+  foreach ($c in $t.ToCharArray()) {
+    if ([Globalization.CharUnicodeInfo]::GetUnicodeCategory($c) -eq [Globalization.UnicodeCategory]::NonSpacingMark) { continue }
+    if ([int]$c -eq 0x2192) { [void]$sb.Append('->') }
+    elseif ([int]$c -lt 128) { [void]$sb.Append($c) }
+    else { [void]$sb.Append('?') }
+  }
+  return $sb.ToString()
+}
+
+# Tạo file kết quả (UTF-8 có BOM để Notepad đọc đúng); không ghi được vào thư mục trợ lý thì dùng %TEMP%
+function New-CadResultFile([string]$Root, [string]$Name) {
+  foreach ($dir in @((Join-Path $Root 'test-results'), $env:TEMP)) {
+    try {
+      if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -ErrorAction Stop) }
+      $file = Join-Path $dir $Name
+      [IO.File]::WriteAllText($file, "$Name $((Get-Date).ToString('s'))`r`n", (New-Object Text.UTF8Encoding $true))
+      return $file
+    } catch { }
+  }
+  return ''
+}
+
+function Write-CadResult([string]$File, [string]$Text, [string]$Color = 'Gray') {
+  Write-Host (ConvertTo-CadAscii $Text) -ForegroundColor $Color
+  if ($File) { [IO.File]::AppendAllText($File, "$Text`r`n", (New-Object Text.UTF8Encoding $false)) }
+}
+
 # ---------- Trông chừng trợ lý (run-assistant.ps1) ----------
 # Mã thoát 0: thoát bằng menu hoặc đã có bản khác chạy. 2: không đọc được từ điển. 0x40010004: Windows đang tắt.
 # Các mã khác là chết bất thường: mở lại, nhưng quá Max lần trong Minutes phút thì dừng hẳn.

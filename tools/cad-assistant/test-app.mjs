@@ -17,7 +17,7 @@ let fails = 0;
 const ok = (cond, msg) => { console.log(`${cond ? "ĐẠT " : "TRƯỢT"}  ${msg}`); if (!cond) fails++; };
 
 // 1. Mã hóa file
-for (const f of ["app/core.ps1", "app/cad-dich-app.ps1", "app/run-assistant.ps1", "app/test-gia-lap.ps1"]) {
+for (const f of ["app/core.ps1", "app/cad-dich-app.ps1", "app/run-assistant.ps1", "app/selftest-ui.ps1", "app/test-them-tu.ps1", "app/lay-log.ps1", "app/test-gia-lap.ps1"]) {
   const b = readFileSync(here(f));
   const bom = b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf;
   const doubleBom = bom && b[3] === 0xef && b[4] === 0xbb && b[5] === 0xbf;
@@ -25,13 +25,18 @@ for (const f of ["app/core.ps1", "app/cad-dich-app.ps1", "app/run-assistant.ps1"
   try { new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { utf8 = false; }
   ok(bom && !doubleBom && utf8, `${f}: UTF-8 có đúng 1 BOM`);
 }
-for (const f of ["start-assistant.bat", "test-gia-lap.bat"]) {
+for (const f of ["start-assistant.bat", "test-gia-lap.bat", "test-them-tu.bat", "lay-log.bat"]) {
   const s = readFileSync(here(f), "latin1");
   ok(/^[\x00-\x7f]*$/.test(s) && !/[^\r]\n/.test(s), `${f}: ASCII, CRLF`);
 }
 // Đối chứng cho phép kiểm BOM: một chuỗi không BOM phải bị coi là thiếu
 const noBom = Buffer.from("# x");
 ok(!(noBom[0] === 0xef && noBom[1] === 0xbb), "đối chứng: file không BOM bị phát hiện");
+
+// Vòng lặp lồng: trong lúc trợ lý chạy không được mở hộp modal (từng nghi làm trợ lý tắt khi thêm từ)
+const modal = (s) => s.split("\n").filter((l) => !l.trim().startsWith("#") && /\.ShowDialog\(|\[Windows\.Forms\.Application\]::DoEvents/.test(l));
+ok(modal(readFileSync(here("app/cad-dich-app.ps1"), "utf8")).length === 0, "app/cad-dich-app.ps1: không có ShowDialog, DoEvents");
+ok(modal("# $x.ShowDialog()\n  [void]$dlg.ShowDialog($form)").length === 1, "đối chứng: phép kiểm bắt được ShowDialog, bỏ qua dòng chú thích");
 
 // 2. Bộ ca cho PowerShell
 const dict = loadDict();

@@ -147,22 +147,34 @@ Chỉ làm khi người dùng muốn và máy cài được Google Drive for des
 
 ### Bước 10: lỗi "bấm từ để thêm nghĩa thì mất luôn biểu tượng" (báo ngày 2026-11-30)
 
-`DC` xong, bấm một số từ trong bảng để thêm nghĩa thì cả trợ lý tắt, mất biểu tượng 譯. Không tái hiện được trên Mac, **nguyên nhân chưa xác nhận**. Làm đúng thứ tự, đừng sửa code trước khi có bằng chứng.
+`DC` xong, bấm từ trong bảng để thêm nghĩa thì cả trợ lý tắt, mất biểu tượng 譯. **Trên Mac không chạy được WinForms nên chưa xác nhận bản sửa có hết lỗi.**
 
-1. **Lấy bằng chứng trên bản cũ, trước khi `git pull`.** Ghi `git log --oneline -1`, chép `%TEMP%\cad-dich-app.log` ra chỗ khác, rồi chạy trong PowerShell:
+Đã sửa:
 
-   ```powershell
-   Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','.NET Runtime','Windows Error Reporting'; StartTime=(Get-Date).AddDays(-7)} -ErrorAction SilentlyContinue | Where-Object Message -match 'powershell' | Select-Object -First 5 TimeCreated,ProviderName,Message | Format-List
-   Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Windows Defender/Operational'; Id=1116,1117,1121,1122; StartTime=(Get-Date).AddDays(-7)} -ErrorAction SilentlyContinue | Select-Object -First 5 TimeCreated,Id,Message | Format-List
-   ```
+- Bỏ hộp modal (`ShowDialog`). Nghĩa được nhập trong khung ẩn/hiện ở cuối popup. Ứng dụng không còn vòng lặp sự kiện lồng (`test-app.mjs` kiểm việc này).
+- Bấm dòng xám, nút Lưu, Hủy, phím Enter/Esc chỉ ghi yêu cầu; nhịp đồng hồ mới thực hiện. Nhịp chen giữa nhịp khác bị bỏ qua.
+- Đang gõ dở thì ghi chú mới, Clipboard, Node.js, AI không làm mất chữ đã gõ. Có `DC` mới thì báo; lưu hoặc hủy xong ghi chú đó tự hiện. Lưu bị lỗi thì khung vẫn mở.
+- Lỗi giao diện được ghi nhật ký. Trợ lý chết bất thường thì `run-assistant.ps1` mở lại, tối đa 3 lần trong 10 phút; chọn **Thoát** thì không mở lại.
 
-2. Thoát trợ lý, chạy `start-assistant.bat debug`, lặp lại thao tác và chép nguyên văn chữ đỏ trong cửa sổ. Ghi lại lúc tắt là khi vừa bấm, khi hộp đang mở, hay sau khi bấm Lưu; có hộp báo lỗi nào hiện lên không.
-3. `git pull`, mở lại trợ lý, thử lại. Dòng cuối của log cho biết bước đang làm:
-   - `LỖI giao diện` hoặc `THOÁT DO LỖI`: lỗi script, có kèm vị trí.
-   - Dừng ở `bấm` / `mở hộp` / `lưu` / `gọi Node.js` / `dựng lại bảng` mà không có `Thoát`, lần mở sau có `CẢNH BÁO: lần chạy trước...`: tiến trình bị tắt ngang ở bước đó, đối chiếu với Event Viewer.
-   - `[trông chừng] TRỢ LÝ CHẾT BẤT THƯỜNG, mã thoát ...`: `0xC0000005` là truy cập bộ nhớ sai, `0xC00000FD` tràn stack, `0xE0434352` lỗi .NET.
-   - `start-assistant.bat` nay chạy `app\run-assistant.ps1` (tiến trình trông chừng): chết bất thường thì mở lại và hiện lại ghi chú `DC` gần nhất, tối đa 3 lần trong 10 phút. Thử: tắt ngang tiến trình `cad-dich-app.ps1` trong Task Manager, biểu tượng phải tự có lại; chọn **Thoát** ở khay thì không được mở lại. Chế độ `debug` không có trông chừng.
-4. Nếu nghi phần mềm bảo mật: ghi `"WatchSelection": false` vào `config.json`, mở lại rồi thử. Trông chừng ghi "không tự mở lại nữa" thì dừng, không tăng giới hạn. **Không** tắt phần mềm bảo mật, không thêm ngoại lệ, không tìm cách né. Báo người dùng để hỏi IT.
+**Cách thử.** Claude trên máy này không có shell: người dùng bấm đúp các file `.bat`, Claude đọc kết quả trong `tools\cad-assistant\test-results\` (UTF-8, không đưa lên git). Màn hình chỉ in chữ không dấu, chữ Hán thành `?`. Không phải gõ gì; chạy xong bấm phím bất kỳ để đóng. Không ghi được vào thư mục đó thì kết quả nằm ở `%TEMP%`, dòng `Ket qua day du` in đường dẫn.
+
+| Thứ tự | Người dùng bấm đúp | Claude đọc | Phải thấy |
+|---|---|---|---|
+| 1 | `lay-log.bat` (trước khi thử bản mới) | `lay-log.txt` | Nhật ký và sự kiện Windows của lần lỗi. Chỉ đọc, không lấy API key. Có chữ trong bản vẽ nên không gửi ra ngoài. |
+| 2 | `test-them-tu.bat` | `test-them-tu.txt` | `Tất cả phép kiểm đạt.` Cửa sổ dịch tự thao tác khoảng 1 phút trên bản chép tạm, không đụng dữ liệu thật; trong lúc đó không bấm chuột, không gõ phím. Dòng `LỖI giao diện: lỗi cố ý của ca kiểm thử` trong phần nhật ký là ca đối chứng. |
+| 3 | `test-gia-lap.bat` | `test-gia-lap.txt` | Không có dòng `TRƯỢT`. Phần 7e kiểm khung thêm từ. |
+
+`test-them-tu.bat` gọi thẳng sự kiện của bảng, không phải cú bấm chuột thật, nên phải **thử tay** thêm:
+
+1. Thoát trợ lý ở khay, bấm đúp `start-assistant.bat`.
+2. Trong AutoCAD gõ `DC`, chọn ghi chú có từ chưa có nghĩa. (Nếu `DC` không ghi được file vì lỗi ADODB thì copy ghi chú bằng `Ctrl+C`; lỗi đó xử lý ở lần khác.)
+3. Bấm dòng xám: sau khoảng nửa giây khung nhập hiện ở cuối popup. Làm lần lượt: bấm một lần, bấm đúp, **Hủy**, `Esc`, bấm nhiều dòng liên tiếp. Biểu tượng 譯 phải còn.
+4. Nghĩa thật do người dùng gõ, Claude không tự đặt. Lưu vài từ liên tiếp.
+5. Đang gõ dở thì chạy `DC` ghi chú khác: chữ đã gõ phải còn.
+
+Nếu vẫn chết: bấm đúp `lay-log.bat` và báo phần cuối nhật ký. `TRỢ LÝ CHẾT BẤT THƯỜNG, mã thoát`: `0xC0000005` truy cập bộ nhớ sai, `0xC00000FD` tràn stack, `0xE0434352` lỗi .NET. Dòng `Thêm từ: ...` cuối cùng là bước đang làm. Nghi phần mềm bảo mật thì thử `"WatchSelection": false` trong `config.json`; **không** tắt phần mềm bảo mật, không thêm ngoại lệ, báo người dùng hỏi IT.
+
+Chạy từ bản chép `C:\CadDich` thì chép lại `app` và các file `.bat`, giữ nguyên `data` và `config.json`.
 
 ## 4. Khi có lỗi: cần báo lại cho máy Mac
 

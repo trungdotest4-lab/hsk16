@@ -5,7 +5,8 @@
 # Chạy bằng start-assistant.bat. Lưu file này dạng UTF-8 có BOM.
 
 # -Recovered: run-assistant.ps1 mở lại sau khi chết bất thường (hiện lại ghi chú DC gần nhất).
-param([switch]$Recovered)
+# -SelfTest <file>: test-them-tu.ps1 chạy trên bản chép tạm, tự thao tác khung thêm từ rồi ghi kết quả vào file.
+param([switch]$Recovered, [string]$SelfTest)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -13,14 +14,14 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 $Root = Split-Path -Parent $PSScriptRoot
 $Cfg = Get-CadConfig $Root
-$LogPath = Join-Path $env:TEMP 'cad-dich-app.log'
+$LogPath = if ($SelfTest) { "$SelfTest.log" } else { Join-Path $env:TEMP 'cad-dich-app.log' }
 function Write-Log([string]$Msg) {
   try { Add-Content -LiteralPath $LogPath -Value "$((Get-Date).ToString('s')) $Msg" -Encoding UTF8 } catch { }
 }
 
 # Chỉ chạy 1 bản
 $created = $false
-$Mutex = New-Object System.Threading.Mutex($true, 'Local\CadDichAssistant', [ref]$created)
+$Mutex = New-Object System.Threading.Mutex($true, $(if ($SelfTest) { 'Local\CadDichAssistantSelfTest' } else { 'Local\CadDichAssistant' }), [ref]$created)
 if (-not $created) { exit 0 }
 
 try {
@@ -43,9 +44,9 @@ try {
 $App = @{
   FileStamp = $null; ScanStamp = $null; LastText = ''; LastClip = $null; OwnClip = $null; Segs = @()
   Job = $null; NodeJob = $null; Pending = (New-Object System.Collections.Generic.List[object])
-  Tick = 0; AiOffline = $false; Cloud = (Test-CadCloudAi $Cfg); Scan = $null; Modal = $false; Node = (Find-CadNode $Cfg)
+  Tick = 0; AiOffline = $false; Cloud = (Test-CadCloudAi $Cfg); Scan = $null; InTick = $false; Node = (Find-CadNode $Cfg)
   Mouse = $false; Tm = $null; TmHit = $false; TmFiles = $null; TmStamp = ''; Win = $false; MouseDown = $null; SelJob = $null; SelRs = $null; LastSel = ''
-  AddReq = $null; AddAt = $null
+  AddReq = $null; AddAt = $null; AddAct = ''; HoldStamp = $null
 }
 $Categories = @('vật liệu', 'gia công', 'lắp đặt', 'ghi chú')
 
@@ -159,8 +160,8 @@ $layout = New-Object Windows.Forms.TableLayoutPanel
 $layout.Dock = 'Fill'
 $layout.Padding = New-Object Windows.Forms.Padding(6)
 $layout.ColumnCount = 1
-$layout.RowCount = 6
-foreach ($h in @(@('Absolute', 96), @('Percent', 100), @('AutoSize', 0), @('Absolute', 110), @('AutoSize', 0), @('AutoSize', 0))) {
+$layout.RowCount = 7
+foreach ($h in @(@('Absolute', 96), @('Percent', 100), @('AutoSize', 0), @('Absolute', 110), @('AutoSize', 0), @('AutoSize', 0), @('AutoSize', 0))) {
   [void]$layout.RowStyles.Add((New-Object Windows.Forms.RowStyle($h[0], $h[1])))
 }
 $tabNote.Controls.Add($layout)
@@ -214,6 +215,50 @@ $btnTm = New-Button $buttons 'Lưu bản dịch'
 $btnAdd = New-Button $buttons 'Thêm từ...'
 $btnSave = New-Button $buttons 'Lưu để ôn tập'
 $btnClose = New-Button $buttons 'Đóng'
+
+# Khung thêm từ: nằm ngay trong popup, ẩn/hiện. Không dùng hộp modal (ShowDialog) vì nó chạy vòng lặp sự kiện lồng.
+# Open là cờ riêng: thuộc tính Visible của WinForms còn phụ thuộc popup và tab đang hiện.
+$AddUi = @{ Open = $false; Start = ''; Context = '' }
+$AddUi.Panel = New-Object Windows.Forms.TableLayoutPanel
+$AddUi.Panel.AutoSize = $true
+$AddUi.Panel.Dock = 'Fill'
+$AddUi.Panel.Visible = $false
+$AddUi.Panel.ColumnCount = 4
+$AddUi.Panel.BackColor = [Drawing.Color]::FromArgb(245, 248, 252)
+foreach ($w in @(@('AutoSize', 0), @('Percent', 50), @('AutoSize', 0), @('Percent', 50))) {
+  [void]$AddUi.Panel.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle($w[0], $w[1])))
+}
+foreach ($k in 'Tc', 'Py', 'Zy', 'Vi') {
+  $AddUi[$k] = New-Object Windows.Forms.TextBox
+  $AddUi[$k].Dock = 'Fill'
+}
+$AddUi.Tc.Font = $FontList
+$AddUi.Zy.Font = $FontList
+$AddUi.Cat = New-Object Windows.Forms.ComboBox
+$AddUi.Cat.DropDownStyle = 'DropDownList'
+$AddUi.Cat.Dock = 'Fill'
+[void]$AddUi.Cat.Items.AddRange([object[]]$Categories)
+$AddUi.Cat.SelectedItem = 'ghi chú'
+foreach ($f in @(@('Chữ', 'Tc', 0, 0, 1), @('Loại', 'Cat', 2, 0, 1), @('Pinyin', 'Py', 0, 1, 1), @('Zhuyin', 'Zy', 2, 1, 1), @('Nghĩa', 'Vi', 0, 2, 3))) {
+  $AddUi.Panel.Controls.Add((New-Label $f[0]), $f[2], $f[3])
+  $AddUi.Panel.Controls.Add($AddUi[$f[1]], ($f[2] + 1), $f[3])
+  $AddUi.Panel.SetColumnSpan($AddUi[$f[1]], $f[4])
+}
+$AddUi.Hint = New-Label 'Ô Chữ sửa được để tách cụm (ví dụ chỉ giữ 高程). Pinyin gõ số thanh: gao1 cheng2; để trống thì máy tự lấy và đánh dấu cần kiểm. Zhuyin để trống sẽ tự sinh.'
+$AddUi.Panel.Controls.Add($AddUi.Hint, 0, 3)
+$AddUi.Panel.SetColumnSpan($AddUi.Hint, 4)
+$AddUi.Err = New-Label ''
+$AddUi.Err.ForeColor = [Drawing.Color]::Firebrick
+$AddUi.Panel.Controls.Add($AddUi.Err, 0, 4)
+$AddUi.Panel.SetColumnSpan($AddUi.Err, 4)
+$addBar = New-Object Windows.Forms.FlowLayoutPanel
+$addBar.AutoSize = $true
+$addBar.Dock = 'Fill'
+$AddUi.Panel.Controls.Add($addBar, 0, 5)
+$AddUi.Panel.SetColumnSpan($addBar, 4)
+$AddUi.Ok = New-Button $addBar 'Lưu vào từ điển'
+$AddUi.Cancel = New-Button $addBar 'Hủy'
+$layout.Controls.Add($AddUi.Panel, 0, 6)
 
 # ---------- Tab 2: từ mới từ bản vẽ (lệnh DQ) ----------
 $scanLayout = New-Object Windows.Forms.TableLayoutPanel
@@ -359,6 +404,7 @@ function Show-Note([string]$Text, [bool]$Passive) {
   }
   $tabs.SelectedTab = $tabNote
   $App.AddReq = $null   # ghi chú mới: bỏ yêu cầu thêm từ của ghi chú cũ
+  if ($AddUi.Open) { Close-AddPanel }   # chỉ tới đây khi chưa gõ dở (xem nhịp đồng hồ)
   $App.LastText = $Text
   Update-NoteView $Text
   # Câu đã có trong thư viện: lấy bản dịch đã lưu, không gọi AI
@@ -462,7 +508,7 @@ function Test-SelJob {
   $text = $text.Trim()
   if (-not $text -or $text.Length -gt 4000 -or $text -eq $App.LastSel) { return }
   $App.LastSel = $text
-  if (Test-CadHasHan $text) { Show-Note $text $true }
+  if ((Test-CadHasHan $text) -and -not (Test-AddDirty)) { Show-Note $text $true }
 }
 
 # ---------- Dịch cả câu bằng Ollama trên máy hoặc API DeepSeek (chạy nền, không làm đơ popup) ----------
@@ -696,122 +742,67 @@ function Test-NodeJob {
 }
 
 # Hộp thêm 1 từ: chữ (sửa được), pinyin, zhuyin, nghĩa, loại. Trả đối tượng từ hoặc $null nếu bấm Hủy.
-function Show-AddTermDialog([string]$Text, [string]$Context) {
-  $D = @{ Result = $null }
-  $dlg = New-Object Windows.Forms.Form
-  $dlg.Text = 'Thêm từ vào từ điển'
-  $dlg.FormBorderStyle = 'FixedDialog'
-  $dlg.MaximizeBox = $false
-  $dlg.MinimizeBox = $false
-  $dlg.ShowInTaskbar = $false
-  $dlg.StartPosition = 'CenterParent'
-  $dlg.TopMost = $true
-  $dlg.Font = $FontUi
-  $dlg.AutoSize = $true
-  $dlg.AutoSizeMode = 'GrowAndShrink'
-
-  $t = New-Object Windows.Forms.TableLayoutPanel
-  $t.AutoSize = $true
-  $t.AutoSizeMode = 'GrowAndShrink'
-  $t.ColumnCount = 2
-  $t.Padding = New-Object Windows.Forms.Padding(12)
-  [void]$t.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('AutoSize')))
-  [void]$t.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('AutoSize')))
-  $dlg.Controls.Add($t)
-  function Add-DlgRow([string]$Label, $Ctl) {
-    $l = New-Object Windows.Forms.Label
-    $l.Text = $Label
-    $l.AutoSize = $true
-    $l.Anchor = 'Left'
-    $l.Margin = New-Object Windows.Forms.Padding(0, 6, 10, 6)
-    $Ctl.Width = 320
-    $Ctl.Margin = New-Object Windows.Forms.Padding(0, 4, 0, 4)
-    $t.Controls.Add($l)
-    $t.Controls.Add($Ctl)
-  }
-  $D.Tc = New-Object Windows.Forms.TextBox
-  $D.Tc.Font = New-Object Drawing.Font('Microsoft JhengHei UI', 16)
-  $D.Tc.Text = $Text
-  $D.Py = New-Object Windows.Forms.TextBox
-  $D.Zy = New-Object Windows.Forms.TextBox
-  $D.Zy.Font = $FontList
-  $D.Vi = New-Object Windows.Forms.TextBox
-  $D.Cat = New-Object Windows.Forms.ComboBox
-  $D.Cat.DropDownStyle = 'DropDownList'
-  [void]$D.Cat.Items.AddRange([object[]]$Categories)
-  $D.Cat.SelectedItem = 'ghi chú'
-  # Từ đã tự thêm trước đây: điền sẵn để sửa
-  $cur = $null
-  if ($Text -and $Dict.Map.TryGetValue($Text, [ref]$cur)) {
-    $h = @($cur)[0]
-    if ($h.user) {
-      $D.Py.Text = [string]$h.p; $D.Zy.Text = [string]$h.z; $D.Vi.Text = [string]$h.vi
-      if ($Categories -contains $h.cat) { $D.Cat.SelectedItem = [string]$h.cat }
-    }
-  }
-  Add-DlgRow 'Chữ' $D.Tc
-  Add-DlgRow 'Pinyin' $D.Py
-  Add-DlgRow 'Zhuyin' $D.Zy
-  Add-DlgRow 'Nghĩa' $D.Vi
-  Add-DlgRow 'Loại' $D.Cat
-  $hint = New-Label 'Ô Chữ sửa được để tách cụm (ví dụ chỉ giữ 高程). Pinyin gõ số thanh sau mỗi âm tiết: gao1 cheng2 (5 = thanh nhẹ). Để trống thì máy tự lấy và đánh dấu cần kiểm. Zhuyin để trống sẽ tự sinh từ pinyin.'
-  $hint.MaximumSize = New-Object Drawing.Size(420, 0)
-  $t.Controls.Add($hint)
-  $t.SetColumnSpan($hint, 2)
-  $D.Err = New-Label ''
-  $D.Err.ForeColor = [Drawing.Color]::Firebrick
-  $t.Controls.Add($D.Err)
-  $t.SetColumnSpan($D.Err, 2)
-  $bar = New-Object Windows.Forms.FlowLayoutPanel
-  $bar.AutoSize = $true
-  $bar.FlowDirection = 'RightToLeft'
-  $bar.Dock = 'Fill'
-  $t.Controls.Add($bar)
-  $t.SetColumnSpan($bar, 2)
-  $cancel = New-Button $bar 'Hủy'
-  $cancel.DialogResult = [Windows.Forms.DialogResult]::Cancel
-  $ok = New-Button $bar 'Lưu vào từ điển'
-  $dlg.AcceptButton = $ok
-  $dlg.CancelButton = $cancel
-  $ok.add_Click({
-      $tc = Get-CadHanText $D.Tc.Text
-      if (-not $tc -or $tc.Length -gt 12) { $D.Err.Text = 'Ô Chữ phải có 1 đến 12 chữ Hán.'; return }
-      if (-not $D.Vi.Text.Trim()) { $D.Err.Text = 'Chưa có nghĩa tiếng Việt.'; [void]$D.Vi.Focus(); return }
-      $D.Result = [pscustomobject]@{
-        tc = $tc; pinyin = $D.Py.Text.Trim(); zhuyin = $D.Zy.Text.Trim(); vi = $D.Vi.Text.Trim()
-        category = [string]$D.Cat.SelectedItem; context = $Context
-      }
-      $dlg.DialogResult = [Windows.Forms.DialogResult]::OK
-    })
-  $dlg.add_Shown({ if ($D.Tc.Text) { [void]$D.Vi.Focus() } else { [void]$D.Tc.Focus() } })
-  $App.Modal = $true   # trong lúc mở hộp này: không bật ghi chú mới đè lên
-  Write-Log "Thêm từ: mở hộp cho '$Text'"
-  try { $closed = $dlg.ShowDialog($form); Write-Log "Thêm từ: đóng hộp ($closed)" } finally { $App.Modal = $false; $dlg.Dispose() }
-  # Đóng hộp xong, popup dịch phải còn đó
-  if (-not $form.Visible) { $form.Show() }
-  $form.Activate()
-  return $D.Result
-}
-
-function Add-TermFromNote([string]$Text) {
-  $r = Show-AddTermDialog $Text $App.LastText
-  if ($r) { Save-UserTerms @($r) }
-}
-
-# Không mở hộp thêm từ ngay trong sự kiện chuột của bảng: lưu xong bảng bị dựng lại khi sự kiện còn dở, và cú bấm
-# thứ hai (bấm đúp) rơi trúng nút Hủy của hộp vừa mở. Ghi yêu cầu lại, hết thời gian bấm đúp thì nhịp đồng hồ mới mở.
+# Sự kiện chuột và nút chỉ ghi yêu cầu (AddReq, AddAct); nhịp đồng hồ mới làm (Invoke-AddActions), để bảng không bị
+# dựng lại khi sự kiện của nó còn dở. Mở sau thời gian bấm đúp để cú bấm thứ hai không rơi vào dòng khác.
 function Request-AddTerm([string]$Text) {
-  if ($App.Modal) { return }
   Write-Log "Thêm từ: bấm '$Text'"
   $App.AddReq = $Text
   $App.AddAt = (Get-Date).AddMilliseconds([Windows.Forms.SystemInformation]::DoubleClickTime)
 }
 
-function Open-RequestedTerm {
+function Get-AddDraft { return (@($AddUi.Tc.Text, $AddUi.Py.Text, $AddUi.Zy.Text, $AddUi.Vi.Text, [string]$AddUi.Cat.SelectedItem) -join "`n") }
+
+# Đang gõ dở: khung mở và có ô đã đổi so với lúc mở
+function Test-AddDirty { return ($AddUi.Open -and (Get-AddDraft) -cne $AddUi.Start) }
+
+function Open-AddPanel([string]$Text, [string]$Context) {
+  if (Test-AddDirty) { $AddUi.Err.Text = 'Đang gõ dở từ này: bấm Lưu vào từ điển hoặc Hủy trước.'; return }
+  $AddUi.Tc.Text = $Text
+  $AddUi.Py.Text = ''; $AddUi.Zy.Text = ''; $AddUi.Vi.Text = ''; $AddUi.Err.Text = ''
+  $AddUi.Cat.SelectedItem = 'ghi chú'
+  # Từ đã tự thêm trước đây: điền sẵn để sửa
+  $cur = $null
+  if ($Text -and $Dict.Map.TryGetValue($Text, [ref]$cur)) {
+    $h = @($cur)[0]
+    if ($h.user) {
+      $AddUi.Py.Text = [string]$h.p; $AddUi.Zy.Text = [string]$h.z; $AddUi.Vi.Text = [string]$h.vi
+      if ($Categories -contains $h.cat) { $AddUi.Cat.SelectedItem = [string]$h.cat }
+    }
+  }
+  $AddUi.Context = $Context
+  $AddUi.Start = Get-AddDraft
+  $AddUi.Open = $true
+  $AddUi.Panel.Visible = $true
+  [void]$(if ($Text) { $AddUi.Vi } else { $AddUi.Tc }).Focus()
+  Write-Log "Thêm từ: mở khung cho '$Text'"
+}
+
+function Close-AddPanel {
+  $AddUi.Open = $false
+  $AddUi.Panel.Visible = $false
+  Write-Log 'Thêm từ: đóng khung'
+}
+
+# Lưu xong mới đóng khung: nếu lưu lỗi thì chữ đã gõ vẫn còn
+function Save-AddPanel {
+  $tc = Get-CadHanText $AddUi.Tc.Text
+  if (-not $tc -or $tc.Length -gt 12) { $AddUi.Err.Text = 'Ô Chữ phải có 1 đến 12 chữ Hán.'; return }
+  if (-not $AddUi.Vi.Text.Trim()) { $AddUi.Err.Text = 'Chưa có nghĩa tiếng Việt.'; [void]$AddUi.Vi.Focus(); return }
+  Save-UserTerms @([pscustomobject]@{
+      tc = $tc; pinyin = $AddUi.Py.Text.Trim(); zhuyin = $AddUi.Zy.Text.Trim(); vi = $AddUi.Vi.Text.Trim()
+      category = [string]$AddUi.Cat.SelectedItem; context = $AddUi.Context
+    })
+  Close-AddPanel
+}
+
+function Invoke-AddActions {
+  $act = $App.AddAct
+  $App.AddAct = ''
+  if ($act -and $AddUi.Open) { if ($act -eq 'save') { Save-AddPanel } else { Close-AddPanel } }
   if ($null -eq $App.AddReq -or (Get-Date) -lt $App.AddAt) { return }
   $text = [string]$App.AddReq
   $App.AddReq = $null
-  if ($form.Visible) { Add-TermFromNote $text }
+  if ($form.Visible) { Open-AddPanel $text $App.LastText }
 }
 
 # ---------- Tab từ mới từ bản vẽ ----------
@@ -922,7 +913,12 @@ $btnAdd.add_Click({
     if (-not (Get-CadHanText $pick) -and $list.SelectedItems.Count) { $pick = $list.SelectedItems[0].Text }
     Request-AddTerm (Get-CadHanText $pick)
   })
-# Bấm vào dòng xám "(chưa có trong từ điển)" là mở hộp thêm từ
+$AddUi.Ok.add_Click({ $App.AddAct = 'save' })
+$AddUi.Cancel.add_Click({ $App.AddAct = 'cancel' })
+foreach ($k in 'Tc', 'Py', 'Zy', 'Vi') {
+  $AddUi[$k].add_KeyDown({ if ($_.KeyCode -eq 'Enter') { $_.SuppressKeyPress = $true; $App.AddAct = 'save' } })
+}
+# Bấm vào dòng xám "(chưa có trong từ điển)" là mở khung thêm từ
 $list.add_MouseClick({
     $hit = $list.HitTest($_.Location)
     if ($hit.Item -and $hit.Item.Name -eq 'new') { Request-AddTerm $hit.Item.Text }
@@ -991,7 +987,7 @@ $btnScanRefresh.add_Click({
   })
 $btnScanClose.add_Click({ $form.Hide() })
 
-$form.add_KeyDown({ if ($_.KeyCode -eq 'Escape' -and -not $grid.IsCurrentCellInEditMode) { $form.Hide() } })
+$form.add_KeyDown({ if ($_.KeyCode -eq 'Escape' -and -not $grid.IsCurrentCellInEditMode) { if ($AddUi.Open -and $tabs.SelectedTab -eq $tabNote) { $App.AddAct = 'cancel' } else { $form.Hide() } } })
 $form.add_FormClosing({ if ($_.CloseReason -eq 'UserClosing') { $_.Cancel = $true; $form.Hide() } })
 
 # ---------- Khay hệ thống ----------
@@ -1064,11 +1060,21 @@ $App.LastClip = Get-ClipboardText
 $timer = New-Object Windows.Forms.Timer
 $timer.Interval = 200
 $timer.add_Tick({
+    # Gọi Clipboard (OLE) có thể bơm thông điệp, nhịp sau chen vào giữa nhịp trước: bỏ qua nhịp chen
+    if ($App.InTick) { return }
+    $App.InTick = $true
     try {
       $App.Tick++
-      if ($App.Modal) { Test-AiJob; Test-NodeJob; return }
       $stamp = Get-FileStamp $Cfg.InputPath
-      if ($stamp -and $stamp -ne $App.FileStamp) {
+      if ($stamp -and $stamp -ne $App.FileStamp -and (Test-AddDirty)) {
+        # Đang gõ dở nghĩa: giữ chữ đã gõ, báo 1 lần; lưu hoặc hủy xong thì ghi chú mới tự hiện
+        if ($App.HoldStamp -ne $stamp) {
+          $App.HoldStamp = $stamp
+          $tabs.SelectedTab = $tabNote
+          Show-Popup
+          Set-Status 'Có ghi chú mới từ AutoCAD. Bấm Lưu vào từ điển hoặc Hủy để xem.'
+        }
+      } elseif ($stamp -and $stamp -ne $App.FileStamp) {
         $App.FileStamp = $stamp
         $text = $null
         try { $text = Read-CadInput $Cfg.InputPath } catch { $App.FileStamp = $null }  # đang bị khóa: đọc lại lần sau
@@ -1086,7 +1092,7 @@ $timer.add_Tick({
           # Bỏ qua khi người dùng đang thao tác trong cửa sổ trợ lý (ví dụ copy 1 ô của bảng từ mới)
           if ($clip -ne $App.OwnClip -and $clip.Length -le 4000 -and -not [Windows.Forms.Form]::ActiveForm) {
             $text = ConvertFrom-CadEscapes $clip
-            if ($text -and (Test-CadHasHan $text)) { $App.LastSel = $text.Trim(); Show-Note $text $true }
+            if ($text -and (Test-CadHasHan $text) -and -not (Test-AddDirty)) { $App.LastSel = $text.Trim(); Show-Note $text $true }
           }
         }
       }
@@ -1095,8 +1101,11 @@ $timer.add_Tick({
       Test-SelJob
       Test-AiJob
       Test-NodeJob
-      Open-RequestedTerm
-    } catch { Write-Log "Tick: $($_.Exception.Message) | $($_.ScriptStackTrace)" }
+      Invoke-AddActions
+    } catch {
+      Write-Log "Tick: $($_.Exception.Message) | $($_.ScriptStackTrace)"
+      try { Set-AllStatus "Có lỗi: $($_.Exception.Message) (đã ghi nhật ký)" } catch { }
+    } finally { $App.InTick = $false }
   })
 $timer.Start()
 Write-Log "Khởi động$(if ($Recovered) { ' lại sau khi chết bất thường' }), PID $PID, từ điển $($Dict.Count) mục, Node.js: $(if ($App.Node) { $App.Node } else { 'không có' })."
@@ -1105,6 +1114,8 @@ Write-Log "Khởi động$(if ($Recovered) { ' lại sau khi chết bất thư�
 Start-AiJob '' $true
 # Từ còn trong hàng chờ từ lần trước (máy lúc đó chưa có Node.js, hoặc từ bị lỗi): thử ghi lại
 if ((Read-CadQueue $Cfg.QueuePath).Count -and $App.Node) { Start-NodeBuild }
+
+if ($SelfTest) { . (Join-Path $PSScriptRoot 'selftest-ui.ps1') }
 
 $ExitCode = 0
 try {
