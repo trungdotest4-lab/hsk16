@@ -145,6 +145,25 @@ Chỉ làm khi người dùng muốn và máy cài được Google Drive for des
 5. Dịch một câu mới: trong thư mục Drive phải xuất hiện `translation-memory-<tên máy>.json`.
 6. Báo về: đường dẫn thật của thư mục Drive và tên file máy này ghi.
 
+### Bước 10: lỗi "bấm từ để thêm nghĩa thì mất luôn biểu tượng" (báo ngày 2026-11-30)
+
+`DC` xong, bấm một số từ trong bảng để thêm nghĩa thì cả trợ lý tắt, mất biểu tượng 譯. Không tái hiện được trên Mac, **nguyên nhân chưa xác nhận**. Làm đúng thứ tự, đừng sửa code trước khi có bằng chứng.
+
+1. **Lấy bằng chứng trên bản cũ, trước khi `git pull`.** Ghi `git log --oneline -1`, chép `%TEMP%\cad-dich-app.log` ra chỗ khác, rồi chạy trong PowerShell:
+
+   ```powershell
+   Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='Application Error','.NET Runtime','Windows Error Reporting'; StartTime=(Get-Date).AddDays(-7)} -ErrorAction SilentlyContinue | Where-Object Message -match 'powershell' | Select-Object -First 5 TimeCreated,ProviderName,Message | Format-List
+   Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Windows Defender/Operational'; Id=1116,1117,1121,1122; StartTime=(Get-Date).AddDays(-7)} -ErrorAction SilentlyContinue | Select-Object -First 5 TimeCreated,Id,Message | Format-List
+   ```
+
+2. Thoát trợ lý, chạy `start-assistant.bat debug`, lặp lại thao tác và chép nguyên văn chữ đỏ trong cửa sổ. Ghi lại lúc tắt là khi vừa bấm, khi hộp đang mở, hay sau khi bấm Lưu; có hộp báo lỗi nào hiện lên không.
+3. `git pull`, mở lại trợ lý, thử lại. Dòng cuối của log cho biết bước đang làm:
+   - `LỖI giao diện` hoặc `THOÁT DO LỖI`: lỗi script, có kèm vị trí.
+   - Dừng ở `bấm` / `mở hộp` / `lưu` / `gọi Node.js` / `dựng lại bảng` mà không có `Thoát`, lần mở sau có `CẢNH BÁO: lần chạy trước...`: tiến trình bị tắt ngang ở bước đó, đối chiếu với Event Viewer.
+   - `[trông chừng] TRỢ LÝ CHẾT BẤT THƯỜNG, mã thoát ...`: `0xC0000005` là truy cập bộ nhớ sai, `0xC00000FD` tràn stack, `0xE0434352` lỗi .NET.
+   - `start-assistant.bat` nay chạy `app\run-assistant.ps1` (tiến trình trông chừng): chết bất thường thì mở lại và hiện lại ghi chú `DC` gần nhất, tối đa 3 lần trong 10 phút. Thử: tắt ngang tiến trình `cad-dich-app.ps1` trong Task Manager, biểu tượng phải tự có lại; chọn **Thoát** ở khay thì không được mở lại. Chế độ `debug` không có trông chừng.
+4. Nếu nghi phần mềm bảo mật: ghi `"WatchSelection": false` vào `config.json`, mở lại rồi thử. Trông chừng ghi "không tự mở lại nữa" thì dừng, không tăng giới hạn. **Không** tắt phần mềm bảo mật, không thêm ngoại lệ, không tìm cách né. Báo người dùng để hỏi IT.
+
 ## 4. Khi có lỗi: cần báo lại cho máy Mac
 
 - Toàn bộ cửa sổ đen của `test-gia-lap.bat` (dòng `TRƯỢT`).

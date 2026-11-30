@@ -5,5 +5,5 @@ set "APP=%~dp0app\cad-dich-app.ps1"
 if /i "%~1"=="debug" (
   powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -NoExit -File "%APP%"
 ) else (
-  start "" powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "%APP%"
+  start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0app\run-assistant.ps1"
 )

@@ -113,6 +113,13 @@ Check $emptyFails 'đối chứng: trả lời rỗng bị coi là lỗi, không
 $kinds = (@(0, 401, 402, 429, 503, 500) | ForEach-Object { Get-CadAiErrorKind $_ }) -join ','
 Check ($kinds -eq 'offline,badkey,nobalance,busy,busy,error') "phân loại lỗi HTTP: $kinds"
 
+# 7b2. Trông chừng: khi nào mở lại
+$n0 = [datetime]'2026-01-01T10:00:00'
+$r3 = @($n0.AddMinutes(-1), $n0.AddMinutes(-2), $n0.AddMinutes(-3))
+$old3 = @($n0.AddMinutes(-11), $n0.AddMinutes(-12), $n0.AddMinutes(-13))
+$dec = @((Get-CadRestart 0 @() $n0), (Get-CadRestart 2 @() $n0), (Get-CadRestart 1073807364 @() $n0), (Get-CadRestart (-1073741819) @() $n0), (Get-CadRestart 1 $r3 $n0), (Get-CadRestart 1 $old3 $n0)) -join ','
+Check ($dec -eq 'stop,stop,stop,restart,giveup,restart') "trông chừng: thoát menu/lỗi từ điển/tắt máy thì thôi, sập thì mở lại, 3 lần trong 10 phút thì dừng ($dec)"
+
 # 7c. Thư viện bản dịch (ghi vào thư mục tạm, không đụng thư viện thật)
 $tmPath = Join-Path $env:TEMP "cad-dich-tm-$PID\translation-memory.json"
 $tm = Import-CadTm $tmPath

@@ -17,7 +17,7 @@ let fails = 0;
 const ok = (cond, msg) => { console.log(`${cond ? "ĐẠT " : "TRƯỢT"}  ${msg}`); if (!cond) fails++; };
 
 // 1. Mã hóa file
-for (const f of ["app/core.ps1", "app/cad-dich-app.ps1", "app/test-gia-lap.ps1"]) {
+for (const f of ["app/core.ps1", "app/cad-dich-app.ps1", "app/run-assistant.ps1", "app/test-gia-lap.ps1"]) {
   const b = readFileSync(here(f));
   const bom = b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf;
   const doubleBom = bom && b[3] === 0xef && b[4] === 0xbb && b[5] === 0xbf;

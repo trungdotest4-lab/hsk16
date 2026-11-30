@@ -175,6 +175,17 @@ $Text
 "@
 }
 
+# ---------- Trông chừng trợ lý (run-assistant.ps1) ----------
+# Mã thoát 0: thoát bằng menu hoặc đã có bản khác chạy. 2: không đọc được từ điển. 0x40010004: Windows đang tắt.
+# Các mã khác là chết bất thường: mở lại, nhưng quá Max lần trong Minutes phút thì dừng hẳn.
+# Không mở lại vô tận: nếu phần mềm bảo mật đang chặn trợ lý thì phải để người dùng và IT quyết định.
+function Get-CadRestart([int]$Code, [datetime[]]$Crashes, [datetime]$Now, [int]$Max = 3, [int]$Minutes = 10) {
+  if (@(0, 2, 1073807364) -contains $Code) { return 'stop' }
+  $recent = @($Crashes | Where-Object { $_ -gt $Now.AddMinutes(-$Minutes) }).Count
+  if ($recent -ge $Max) { return 'giveup' }
+  return 'restart'
+}
+
 # ---------- Thư viện bản dịch cả câu ----------
 # Câu đã dịch (bằng AI, hoặc người dùng sửa tay) được lưu lại; gặp lại đúng câu đó thì lấy ngay, không gọi AI.
 # Khóa so khớp: chuẩn hóa NFKC (chữ/số toàn khổ thành nửa khổ), gộp khoảng trắng, bỏ đầu cuối.

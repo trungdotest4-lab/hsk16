@@ -4,6 +4,9 @@
 # vào thư viện để lần sau gặp lại đúng câu đó thì lấy ngay. Thêm nghĩa từ mới và nạp lại từ điển không cần tắt mở.
 # Chạy bằng start-assistant.bat. Lưu file này dạng UTF-8 có BOM.
 
+# -Recovered: run-assistant.ps1 mở lại sau khi chết bất thường (hiện lại ghi chú DC gần nhất).
+param([switch]$Recovered)
+
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 . (Join-Path $PSScriptRoot 'core.ps1')
@@ -24,13 +27,15 @@ try {
   $Dict = Import-CadDict $Cfg.DictPath $Cfg.QueuePath
 } catch {
   [Windows.Forms.MessageBox]::Show("Không đọc được từ điển:`n$($Cfg.DictPath)`n`n$($_.Exception.Message)", 'Trợ lý dịch phồn thể') | Out-Null
-  exit 1
+  exit 2
 }
 
 # Báo cho cad-dich.lsp biết ứng dụng đang chạy
 try {
   $pidDir = Split-Path -Parent $Cfg.PidPath
   if (-not (Test-Path -LiteralPath $pidDir)) { [void](New-Item -ItemType Directory -Path $pidDir) }
+  # Thoát đúng cách thì file PID bị xóa. Còn sót nghĩa là lần trước tiến trình bị tắt ngang (hoặc tắt máy).
+  if (Test-Path -LiteralPath $Cfg.PidPath) { Write-Log 'CẢNH BÁO: lần chạy trước không thoát bình thường, xem các dòng ngay phía trên.' }
   [IO.File]::WriteAllText($Cfg.PidPath, "$PID")
 } catch { Write-Log "PID: $($_.Exception.Message)" }
 
@@ -39,7 +44,8 @@ $App = @{
   FileStamp = $null; ScanStamp = $null; LastText = ''; LastClip = $null; OwnClip = $null; Segs = @()
   Job = $null; NodeJob = $null; Pending = (New-Object System.Collections.Generic.List[object])
   Tick = 0; AiOffline = $false; Cloud = (Test-CadCloudAi $Cfg); Scan = $null; Modal = $false; Node = (Find-CadNode $Cfg)
-  Tm = $null; TmHit = $false; TmFiles = $null; TmStamp = ''; Win = $false; MouseDown = $null; SelJob = $null; SelRs = $null; LastSel = ''
+  Mouse = $false; Tm = $null; TmHit = $false; TmFiles = $null; TmStamp = ''; Win = $false; MouseDown = $null; SelJob = $null; SelRs = $null; LastSel = ''
+  AddReq = $null; AddAt = $null
 }
 $Categories = @('vật liệu', 'gia công', 'lắp đặt', 'ghi chú')
 
@@ -78,9 +84,15 @@ if ($Cfg.TmSyncDir) { Write-Log "TM: đồng bộ qua $($Cfg.TmSyncDir), máy n�
 
 # Hàm Windows để biết chuột đang bấm và cửa sổ nào đang được dùng (dịch khi bôi chọn, popup không cướp con trỏ).
 # Máy chặn Add-Type (chế độ ConstrainedLanguage) thì tắt hai việc đó, phần còn lại vẫn chạy.
+# GetAsyncKeyState (đọc nút chuột) dễ bị phần mềm bảo mật nghi ngờ: chỉ khai báo khi bật WatchSelection.
+try {
+  if ($Cfg.WatchSelection) {
+    Add-Type -Namespace CadDich -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);'
+    $App.Mouse = $true
+  }
+} catch { Write-Log "Add-Type Mouse: $($_.Exception.Message)" }
 try {
   Add-Type -Namespace CadDich -Name Win -MemberDefinition @'
-[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
@@ -88,6 +100,16 @@ try {
   $App.Win = $true
 } catch { Write-Log "Add-Type: $($_.Exception.Message)" }
 
+# Lỗi trong sự kiện giao diện: ghi nhật ký rồi chạy tiếp, không để ứng dụng tắt. Phải đặt trước khi tạo cửa sổ.
+try { [Windows.Forms.Application]::SetUnhandledExceptionMode([Windows.Forms.UnhandledExceptionMode]::CatchException) }
+catch { Write-Log "SetUnhandledExceptionMode: $($_.Exception.Message)" }
+[Windows.Forms.Application]::add_ThreadException({
+    param($src, $ev)
+    $ex = $ev.Exception
+    $at = if ($ex.ErrorRecord) { $ex.ErrorRecord.ScriptStackTrace } else { $ex.StackTrace }
+    Write-Log "LỖI giao diện: $($ex.Message) | $at"
+    try { Set-AllStatus "Có lỗi: $($ex.Message) (đã ghi vào $LogPath)" } catch { }
+  })
 [Windows.Forms.Application]::EnableVisualStyles()
 $FontHan = New-Object Drawing.Font('Microsoft JhengHei UI', 20)
 $FontList = New-Object Drawing.Font('Microsoft JhengHei UI', 11)
@@ -336,6 +358,7 @@ function Show-Note([string]$Text, [bool]$Passive) {
     return
   }
   $tabs.SelectedTab = $tabNote
+  $App.AddReq = $null   # ghi chú mới: bỏ yêu cầu thêm từ của ghi chú cũ
   $App.LastText = $Text
   Update-NoteView $Text
   # Câu đã có trong thư viện: lấy bản dịch đã lưu, không gọi AI
@@ -396,7 +419,7 @@ $SelScript = {
 }
 
 function Test-Selection {
-  $down = ([CadDich.Win]::GetAsyncKeyState(1) -band 0x8000) -ne 0
+  $down = ([CadDich.Mouse]::GetAsyncKeyState(1) -band 0x8000) -ne 0
   $pos = [Windows.Forms.Cursor]::Position
   if ($down) { if (-not $App.MouseDown) { $App.MouseDown = $pos }; return }
   if (-not $App.MouseDown) { return }
@@ -606,6 +629,7 @@ function Test-AiJob {
 function Save-UserTerms($Items) {
   $items = @($Items | Where-Object { $_ })
   if (-not $items.Count) { return }
+  Write-Log 'Thêm từ: lưu, nạp vào bộ nhớ'
   [void](Add-CadOverlay $Dict $items)
   $words = ($items | ForEach-Object { $_.tc }) -join ', '
   Set-AllStatus "Đã thêm $words, tra được ngay. Đang ghi vào file từ điển..."
@@ -614,9 +638,12 @@ function Save-UserTerms($Items) {
   } else {
     try { [void](Add-CadQueue $Cfg.QueuePath $items) }
     catch { Set-AllStatus "Không ghi được hàng chờ $($Cfg.QueuePath): $($_.Exception.Message)"; Write-Log "Queue: $($_.Exception.Message)" }
+    Write-Log 'Thêm từ: đã ghi hàng chờ, gọi Node.js'
     Start-NodeBuild
   }
+  Write-Log 'Thêm từ: dựng lại bảng'
   if ($App.LastText) { Update-NoteView $App.LastText }
+  Write-Log 'Thêm từ: xong'
 }
 
 function Start-NodeBuild {
@@ -758,13 +785,33 @@ function Show-AddTermDialog([string]$Text, [string]$Context) {
     })
   $dlg.add_Shown({ if ($D.Tc.Text) { [void]$D.Vi.Focus() } else { [void]$D.Tc.Focus() } })
   $App.Modal = $true   # trong lúc mở hộp này: không bật ghi chú mới đè lên
-  try { [void]$dlg.ShowDialog($form) } finally { $App.Modal = $false; $dlg.Dispose() }
+  Write-Log "Thêm từ: mở hộp cho '$Text'"
+  try { $closed = $dlg.ShowDialog($form); Write-Log "Thêm từ: đóng hộp ($closed)" } finally { $App.Modal = $false; $dlg.Dispose() }
+  # Đóng hộp xong, popup dịch phải còn đó
+  if (-not $form.Visible) { $form.Show() }
+  $form.Activate()
   return $D.Result
 }
 
 function Add-TermFromNote([string]$Text) {
   $r = Show-AddTermDialog $Text $App.LastText
   if ($r) { Save-UserTerms @($r) }
+}
+
+# Không mở hộp thêm từ ngay trong sự kiện chuột của bảng: lưu xong bảng bị dựng lại khi sự kiện còn dở, và cú bấm
+# thứ hai (bấm đúp) rơi trúng nút Hủy của hộp vừa mở. Ghi yêu cầu lại, hết thời gian bấm đúp thì nhịp đồng hồ mới mở.
+function Request-AddTerm([string]$Text) {
+  if ($App.Modal) { return }
+  Write-Log "Thêm từ: bấm '$Text'"
+  $App.AddReq = $Text
+  $App.AddAt = (Get-Date).AddMilliseconds([Windows.Forms.SystemInformation]::DoubleClickTime)
+}
+
+function Open-RequestedTerm {
+  if ($null -eq $App.AddReq -or (Get-Date) -lt $App.AddAt) { return }
+  $text = [string]$App.AddReq
+  $App.AddReq = $null
+  if ($form.Visible) { Add-TermFromNote $text }
 }
 
 # ---------- Tab từ mới từ bản vẽ ----------
@@ -873,12 +920,12 @@ $btnSave.add_Click({
 $btnAdd.add_Click({
     $pick = $txtSrc.SelectedText
     if (-not (Get-CadHanText $pick) -and $list.SelectedItems.Count) { $pick = $list.SelectedItems[0].Text }
-    Add-TermFromNote (Get-CadHanText $pick)
+    Request-AddTerm (Get-CadHanText $pick)
   })
 # Bấm vào dòng xám "(chưa có trong từ điển)" là mở hộp thêm từ
 $list.add_MouseClick({
     $hit = $list.HitTest($_.Location)
-    if ($hit.Item -and $hit.Item.Name -eq 'new') { Add-TermFromNote $hit.Item.Text }
+    if ($hit.Item -and $hit.Item.Name -eq 'new') { Request-AddTerm $hit.Item.Text }
   })
 
 # ---------- Nút tab từ mới ----------
@@ -970,8 +1017,8 @@ $miClip.CheckOnClick = $true
 $miClip.Checked = [bool]$Cfg.WatchClipboard
 $miSel = New-Object Windows.Forms.ToolStripMenuItem('Dịch khi bôi chọn chữ (kéo chuột)')
 $miSel.CheckOnClick = $true
-$miSel.Checked = [bool]$Cfg.WatchSelection -and $App.Win
-$miSel.Enabled = $App.Win
+$miSel.Checked = $App.Mouse -and $App.Win
+$miSel.Enabled = $App.Mouse -and $App.Win
 if ($App.Cloud) {
   # Gửi ra Internet: mặc định chỉ gửi khi bấm nút, không tự gửi mỗi ghi chú (kể cả chữ copy vào Clipboard)
   $miAi = New-Object Windows.Forms.ToolStripMenuItem('Tự gửi mỗi ghi chú lên DeepSeek để dịch')
@@ -1004,11 +1051,13 @@ function Get-FileStamp([string]$Path) {
 }
 
 # Lúc mở: file mới ghi trong 15 giây (do lệnh DC/DQ vừa mở ứng dụng) thì hiện ngay, file cũ thì bỏ qua
-function Test-Fresh([string]$Path) {
+function Test-Fresh([string]$Path, [int]$Seconds = 15) {
   $fi = New-Object IO.FileInfo $Path
-  return ($fi.Exists -and ((Get-Date).ToUniversalTime() - $fi.LastWriteTimeUtc).TotalSeconds -le 15)
+  return ($fi.Exists -and ((Get-Date).ToUniversalTime() - $fi.LastWriteTimeUtc).TotalSeconds -le $Seconds)
 }
-if (-not (Test-Fresh $Cfg.InputPath)) { $App.FileStamp = Get-FileStamp $Cfg.InputPath }
+# Vừa được mở lại sau khi chết: ghi chú DC trong 30 phút gần đây được hiện lại để làm tiếp
+$freshSec = if ($Recovered) { 1800 } else { 15 }
+if (-not (Test-Fresh $Cfg.InputPath $freshSec)) { $App.FileStamp = Get-FileStamp $Cfg.InputPath }
 if (-not (Test-Fresh $Cfg.ScanPath)) { $App.ScanStamp = Get-FileStamp $Cfg.ScanPath }
 $App.LastClip = Get-ClipboardText
 
@@ -1042,22 +1091,28 @@ $timer.add_Tick({
         }
       }
       if ($Cfg.TmSyncDir -and ($App.Tick % 25 -eq 0)) { try { Sync-Tm } catch { Write-Log "TM sync: $($_.Exception.Message)" } }   # 5 giây/lần
-      if ($miSel.Checked -and $App.Win) { Test-Selection }
+      if ($miSel.Checked -and $App.Mouse -and $App.Win) { Test-Selection }
       Test-SelJob
       Test-AiJob
       Test-NodeJob
-    } catch { Write-Log "Tick: $($_.Exception.Message)" }
+      Open-RequestedTerm
+    } catch { Write-Log "Tick: $($_.Exception.Message) | $($_.ScriptStackTrace)" }
   })
 $timer.Start()
-Write-Log "Khởi động, PID $PID, từ điển $($Dict.Count) mục, Node.js: $(if ($App.Node) { $App.Node } else { 'không có' })."
+Write-Log "Khởi động$(if ($Recovered) { ' lại sau khi chết bất thường' }), PID $PID, từ điển $($Dict.Count) mục, Node.js: $(if ($App.Node) { $App.Node } else { 'không có' })."
 
 # Dò Ollama ngay lúc mở để máy không có AI chỉ hiện "Chế độ từ điển Offline"
 Start-AiJob '' $true
 # Từ còn trong hàng chờ từ lần trước (máy lúc đó chưa có Node.js, hoặc từ bị lỗi): thử ghi lại
 if ((Read-CadQueue $Cfg.QueuePath).Count -and $App.Node) { Start-NodeBuild }
 
+$ExitCode = 0
 try {
   [Windows.Forms.Application]::Run($Ctx)
+  Write-Log 'Thoát bình thường.'
+} catch {
+  $ExitCode = 1
+  Write-Log "THOÁT DO LỖI: $($_.Exception.Message) | $($_.ScriptStackTrace)"
 } finally {
   $timer.Stop()
   Stop-AiJob
@@ -1068,3 +1123,4 @@ try {
   try { if ((Get-Content -LiteralPath $Cfg.PidPath -Raw).Trim() -eq "$PID") { Remove-Item -LiteralPath $Cfg.PidPath -Force } } catch { }
   $Mutex.ReleaseMutex()
 }
+exit $ExitCode
